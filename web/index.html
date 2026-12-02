@@ -2729,7 +2729,7 @@
       for (const section of form.querySelectorAll('[data-policy-group]')) {
         const fields = [...section.querySelectorAll('[data-nginx-setting]')];
         section.hidden = fields.length > 0 && fields.every(field => field.hidden) && !section.querySelector('[name=restricted_sessions_policy]');
-        const count=fields.filter(field=>field.querySelector('[name]')?.value!=='').length;
+        const count=fields.filter(field=>{const override=field.querySelector('[name^=__override_]');return override?override.checked:field.querySelector('[name]')?.value!==''}).length;
         const summary=section.querySelector('[data-group-count]');if(summary)summary.textContent=count?count+' overrides':'Defaults';
       }
     }
@@ -2764,22 +2764,44 @@
     function nginxCapabilities(fields, values, inherited, prefix = '') {
       return `<div data-nginx-capabilities><h3>Proxy capabilities</h3><div class="form-grid">${nginxSettingsFields(fields.filter(([key]) => nginxCommonKeys.includes(key)),values,inherited,prefix)}</div></div>`;
     }
+    const nginxEmptyOverrides=new Set(['spa_fallback','rewrite_to','cors_origin']);
+    function nginxFieldState(form,name){
+      const field=form.elements[name],override=form.elements['__override_'+name];
+      return !field?undefined:override?JSON.stringify([override.checked,field.value]):field.value;
+    }
+    function nginxSnapshotFields(form){return Object.fromEntries([...form.elements].filter(el=>el.name&&!el.name.startsWith('__override_')).map(el=>[el.name,nginxFieldState(form,el.name)]))}
+    function nginxUpdateOverride(input){input.form.elements[input.name.slice('__override_'.length)].disabled=!input.checked}
     function nginxSettingsFields(fields, values = {}, inherited = {}, prefix = '') {
       return fields.map(([key, label, type, fallback]) => {
         const value = values[key], base = inherited[key] ?? fallback, name = prefix + key, id = 'nginx-setting-' + name;
         let control;
         if (type === 'bool' || Array.isArray(type)) {
-          const options = type === 'bool' ? [true, false] : type;
+          const options = type === 'bool' ? [true, false] : [...type];
+          if(value!==undefined&&!options.includes(value))options.push(value);
           control = `<select class="input" name="${name}" id="${id}"><option value="">Inherit (${esc(type === 'bool' ? (base ? 'Yes' : 'No') : String(base))})</option>${options.map(option => `<option value="${esc(String(option))}" ${value === option ? 'selected' : ''}>${type === 'bool' ? (option ? 'Yes' : 'No') : esc(option)}</option>`).join('')}</select>`;
-        } else control = `<input class="input" name="${name}" id="${id}" type="${type === 'number' ? 'number' : 'text'}" value="${esc(value ?? (key === 'nginx_user' ? fallback : ''))}" placeholder="${esc(String(base))}">`;
+        } else {
+          const explicit=nginxEmptyOverrides.has(key),override=value!==undefined;
+          control=`<input class="input" name="${name}" id="${id}" type="${type==='number'?'number':'text'}" value="${esc(value??'')}" placeholder="${esc(String(base??''))}" ${explicit&&!override?'disabled':''}>`;
+          if(explicit)control+=`<label><input type="checkbox" name="__override_${name}" ${override?'checked':''} onchange="nginxUpdateOverride(this)"> Override inherited value (empty clears it)</label>`;
+        }
         const warning = key === 'nginx_daemon' ? '<p class="notice" role="alert" data-nginx-daemon-warning hidden>Warning: foreground nginx prevents init.d startup scripts from continuing. Disable background mode only for a foreground supervisor.</p>' : '';
         return `<div class="field" data-nginx-setting="${esc(key)}">${nginxFieldHeading(key, label, id)}${control}${warning}</div>`;
       }).join('');
     }
     function nginxReadSettings(form, fields, prefix = '') {
       const result = {};
-      fields.forEach(([key, , type]) => { const control = form.elements[prefix + key]; if (!control) return; const value = control.value.trim(); if (value !== '') result[key] = type === 'bool' ? value === 'true' : (type === 'number' || key === 'worker_processes' && value !== 'auto') ? Number(value) : value });
+      fields.forEach(([key,,type])=>{
+        const name=prefix+key,control=form.elements[name],override=form.elements['__override_'+name];
+        if(!control||(override&&!override.checked))return;
+        const value=control.value.trim();
+        if(value!==''||override?.checked)result[key]=type==='bool'?value==='true':(type==='number'||key==='worker_processes'&&value!=='auto')?Number(value):value;
+      });
       return result;
+    }
+    function nginxMergeSettings(form,original,fields,prefix=''){
+      const result={...original},edited=fields.filter(([key])=>form.elements[prefix+key]&&nginxFieldState(form,prefix+key)!==form.nginxInitialFields?.[prefix+key]);
+      for(const [key] of edited)delete result[key];
+      return Object.assign(result,nginxReadSettings(form,edited,prefix));
     }
     function nginxRoutesSummary(value, defaults = false) {
       if (!value.trim()) return defaults ? 'No default routes' : 'Use global defaults';
@@ -3090,12 +3112,15 @@
           const f = document.getElementById('nginx-settings-form');
           try {
             if (!f.reportValidity()) return;
-            const defaults = nginxReadSettings(f,nginxPolicyFields,'default_');
-            if (f.elements.default_routes.value.trim()) defaults.routes = JSON.parse(f.elements.default_routes.value);
-            if (f.elements.default_listener_profile.value) defaults.listener_profile = f.elements.default_listener_profile.value;
-            if (f.elements.default_access_policy.value) defaults.access_policy = f.elements.default_access_policy.value;
-            if (f.elements.default_restricted_sessions_policy.value) defaults.restricted_sessions_policy=f.elements.default_restricted_sessions_policy.value;
-            const payload = {...settings,...nginxReadCollections(f),shared:nginxReadSettings(f,nginxSharedFields),site_defaults:defaults,limit_policies:JSON.parse(f.elements.limit_policies.value || '{}'),allowed_ips:jsonLines(f.elements.allowed_ips.value),free_subdomains:jsonLines(f.elements.free_subdomains.value)};
+            const defaults=nginxMergeSettings(f,settings.site_defaults,nginxPolicyFields,'default_');
+            if(f.elements.default_routes.value.trim())defaults.routes=JSON.parse(f.elements.default_routes.value);else delete defaults.routes;
+            for(const key of ['listener_profile','access_policy','restricted_sessions_policy']){
+              const control=f.elements['default_'+key];
+              if(control.value===f.nginxInitialFields['default_'+key])continue;
+              if(key==='access_policy')delete defaults.enable_lanonly;
+              delete defaults[key];if(control.value)defaults[key]=control.value;
+            }
+            const payload = {...settings,...nginxReadCollections(f),shared:nginxMergeSettings(f,settings.shared,nginxSharedFields),site_defaults:defaults,limit_policies:JSON.parse(f.elements.limit_policies.value || '{}'),allowed_ips:jsonLines(f.elements.allowed_ips.value),free_subdomains:jsonLines(f.elements.free_subdomains.value)};
             payload.http_access = {mode:f.elements.http_mode.value,window_seconds:Number(f.elements.http_window.value),listener_profile:f.elements.http_listener.value || 'legacy',wan:null,externally_managed_wan:f.elements.http_wan.value === 'external'};
             if (f.elements.http_wan.value === 'managed') payload.http_access.wan = {interface:f.elements.wan_interface.value.trim(),target:f.elements.wan_target.value.trim()};
             await api('/nginx/settings',{method:'PUT',body:JSON.stringify(payload)});
@@ -3103,6 +3128,7 @@
           } catch (e) { const error = f.querySelector('[data-form-error]'); error.textContent=e.message; error.hidden=false; }
         });
         const form=document.getElementById('nginx-settings-form');
+        form.nginxInitialFields=nginxSnapshotFields(form);
         nginxGlobalTab(form,tab);
         form.addEventListener('invalid',event=>{
           const pane=event.target.closest('[data-global-pane]');
@@ -3161,8 +3187,9 @@
           <button type="button" class="btn small danger" onclick="const f=this.form; this.closest('[data-path-rule]').remove(); nginxPathRulesChanged(f)">Remove rule</button>`;
           row.querySelectorAll('[data-nginx-setting]').forEach(el=>el.dataset.locationSetting='');
           row.querySelectorAll('[data-policy-group]').forEach(el=>el.removeAttribute('data-policy-group'));
-          row.nginxInitialFields=Object.fromEntries([...row.querySelectorAll('[name]')].map(el=>[el.name,el.value]));
-          row.addEventListener('input',() => nginxPathRulesChanged(form)); row.addEventListener('change',() => nginxPathRulesChanged(form)); rows.appendChild(row);
+          rows.appendChild(row);
+          row.nginxInitialFields=Object.fromEntries(routeFields.map(([key])=>[prefix+key,nginxFieldState(form,prefix+key)]));
+          row.addEventListener('input',() => nginxPathRulesChanged(form)); row.addEventListener('change',() => nginxPathRulesChanged(form));
         });
       } catch (error) { rows.textContent=`Advanced route draft: ${error.message}`; }
     }
@@ -3172,7 +3199,7 @@
         const match=row.querySelector('[data-route-match]').value,policy=row.querySelector('[data-route-access]').value;
         if(match!==(route.match||'prefix'))route.match=match;
         if(policy!==nginxSelectedAccess(route)){delete route.access_policy;delete route.enable_lanonly;if(policy)route.access_policy=policy}
-        const edited=row.nginxFields.filter(([key])=>form.elements[row.nginxPrefix+key]?.value!==row.nginxInitialFields[row.nginxPrefix+key]);
+        const edited=row.nginxFields.filter(([key])=>nginxFieldState(form,row.nginxPrefix+key)!==row.nginxInitialFields[row.nginxPrefix+key]);
         for(const [key] of edited)delete route[key];
         Object.assign(route,nginxReadSettings(form,edited,row.nginxPrefix));
         row.querySelector('[data-route-advanced]').hidden=policy==='deny';
@@ -3205,10 +3232,7 @@
       } catch (error) { nginxSiteError(form,error.message); }
     }
     function nginxSiteSettings(form, original, fields) {
-      const result={...original};
-      const edited=fields.filter(([key])=>form.elements[key] && form.elements[key].value !== form.nginxInitialFields?.[key]);
-      for (const [key] of edited) delete result[key];
-      Object.assign(result,nginxReadSettings(form,edited));
+      const result=nginxMergeSettings(form,original,fields);
       if(form.elements.access_policy.value!==form.nginxInitialFields?.access_policy){
         delete result.enable_lanonly;delete result.access_policy;
         if(form.elements.access_policy.value)result.access_policy=form.elements.access_policy.value;
@@ -3297,7 +3321,7 @@
           button.removeAttribute('aria-expanded');
         });
         form.nginxKind=kind; form.nginxGlobal=global; form.nginxOriginalSettings=settings; form.nginxFields=policyFields;
-        form.nginxInitialFields=Object.fromEntries([...form.elements].filter(el=>el.name).map(el=>[el.name,el.value]));
+        form.nginxInitialFields=nginxSnapshotFields(form);
         if (!custom) nginxRenderPathRules(form);
         const updateFields = event => {
           nginxUpdateSiteFields(form,kind,global.site_defaults);
