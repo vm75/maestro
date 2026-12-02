@@ -1,6 +1,6 @@
 <script lang="ts">
   import NginxFields from './NginxFields.svelte'
-  import NginxLocations from './NginxLocations.svelte'
+  import NestedLocations from './NginxLocations.svelte'
   import {accessNames,accessValue,setAccess,setField,clone,policyFields,policyGroups,commonPolicyKeys,type GlobalSettings,type Settings} from './nginx-config'
   let { routes, inherited, global, disabled = false, depth = 0, onChange }:
     {routes: Settings[]; inherited: Settings; global: GlobalSettings; disabled?: boolean; depth?: number; onChange: (routes: Settings[]) => void} = $props()
@@ -28,10 +28,11 @@
   function save(){
     const location=path.trim()
     if(!location.startsWith('/') || /[\s;{}#"']/.test(location)){error='Enter an application-relative path starting with / (including for regex matches).';return}
-    let next={...draft,path:location,match}
+    let next: Settings={...draft,path:location,match}
     if(editing!==null && routes[editing] && access===accessValue(routes[editing])) {
       // Retain an unchanged legacy access flag.
-    } else next=setAccess(next,access) as typeof next
+    } else next=setAccess(next,access)
+    if(access==='deny' && Array.isArray(next.children) && !next.children.length)delete next.children
     if(access==='deny' && Object.keys(next).some(key=>!['path','match','access_policy'].includes(key))){error='A blocked location cannot contain proxy overrides or children. Remove them first.';return}
     if(rate && (!/^[A-Za-z0-9_]+$/.test(rate.zone||'') || (rate.burst!==undefined && (!Number.isInteger(rate.burst)||rate.burst<0||rate.burst>100000)))){error='Enter a valid rate limit zone and optional burst (0–100000).';return}
     if(children.length && match==='exact'){error='Exact locations cannot contain nested locations. Choose a prefix or regex match.';return}
@@ -74,7 +75,7 @@
   {#if depth<7 && (match!=='exact'||children.length)}
     <details><summary>Nested locations · {children.length}</summary>
       <p class="muted">Paths are relative to the application mount, not the parent path. Child access cannot widen parent restrictions. Apply the parent rule to keep nested edits.</p>
-      <NginxLocations routes={children} inherited={{...inherited,...draft}} {global} {disabled} depth={depth+1} onChange={next=>draft=setField(draft,'children',next.length?next:undefined)}/>
+      <NestedLocations routes={children} inherited={{...inherited,...draft}} {global} {disabled} depth={depth+1} onChange={next=>draft=setField(draft,'children',next.length?next:undefined)}/>
     </details>
   {/if}
 {/if}

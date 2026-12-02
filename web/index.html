@@ -2764,7 +2764,7 @@
     function nginxCapabilities(fields, values, inherited, prefix = '') {
       return `<div data-nginx-capabilities><h3>Proxy capabilities</h3><div class="form-grid">${nginxSettingsFields(fields.filter(([key]) => nginxCommonKeys.includes(key)),values,inherited,prefix)}</div></div>`;
     }
-    const nginxEmptyOverrides=new Set(['spa_fallback','rewrite_to','cors_origin']);
+    const nginxEmptyOverrides=new Set(['spa_fallback','rewrite_to','cors_origin','nginx_user']);
     function nginxFieldState(form,name){
       const field=form.elements[name],override=form.elements['__override_'+name];
       return !field?undefined:override?JSON.stringify([override.checked,field.value]):field.value;
