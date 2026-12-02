@@ -35,7 +35,7 @@
     } catch(e) { routeError = String(e) }
   }
   function addRoute() {
-    if (!path.startsWith('/')) { routeError = 'Path must start with /'; return }
+    if (!path.trim() || (!['regex','regex_i'].includes(match) && !path.startsWith('/'))) { routeError = 'Enter a location path starting with /, or a regular expression.'; return }
     // On first override preserve inherited routes, rather than silently drop them.
     const current = value.routes === undefined && Array.isArray(inherited.routes) ? inherited.routes as Settings[] : routes
     const original = routeDraft
@@ -44,7 +44,7 @@
     }
     const next = {...original,path,match}
     const normalized = setAccess(next,access)
-    const additions = editingRoute === null && includeSubpaths && match === 'exact' && path !== '/' ? [{...normalized,path:path.replace(/\/+$/,'')},{...normalized,path:path.replace(/\/+$/,'')+'/',match:'prefix'}] : [normalized]
+    const additions = editingRoute === null && includeSubpaths && match === 'exact' && path.replace(/\/+$/,'') !== '' ? [{...normalized,path:path.replace(/\/+$/,'')},{...normalized,path:path.replace(/\/+$/,'')+'/',match:'prefix'}] : [normalized]
     const remaining = current.filter((_,i) => i !== editingRoute)
     if (additions.some(addition => remaining.some(route => route.path === addition.path && (route.match || 'prefix') === addition.match))) {routeError='A matching location already exists; edit it instead.';return}
     setRoutes(editingRoute === null ? [...current,...additions] : current.map((route,i) => i === editingRoute ? normalized : route))
@@ -66,13 +66,18 @@
   </select></label>
 
 </div>
-{#if !defaults && kind === 'domain'}<NginxFields fields={fields.filter(f => f.key === 'disable_root')} bind:value {inherited} {disabled}/>{/if}
+{#if !defaults && kind === 'domain'}
+  <label>Domain purpose<select {disabled} value={String(value.disable_root ?? '')} onchange={e=>value=setField(value,'disable_root',e.currentTarget.value===''?undefined:e.currentTarget.value==='true')}>
+    <option value="">Inherit ({inherited.disable_root ?? true ? 'Subfolder container' : 'Root application'})</option>
+    <option value="false">Serve upstream at root</option><option value="true">Subfolder container only</option>
+  </select></label>
+{/if}
 {#if proxy}
   <h3>Proxy capabilities</h3>
   <NginxFields fields={commonFields} bind:value {inherited} {disabled}/>
 {/if}
 {#if proxy}<details>
-  <summary>Locations · access and proxy overrides</summary>
+  <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + ' rules' : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
   {#each displayedRoutes as route,i}
     <div class="route-row"><code>{String(route.path ?? '')}</code> · {String(route.match ?? 'prefix')} · {accessValue(route) || 'inherit'}

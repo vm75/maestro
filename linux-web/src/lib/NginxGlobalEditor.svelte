@@ -3,8 +3,8 @@
   import NginxFields from './NginxFields.svelte'
   import NginxPolicyEditor from './NginxPolicyEditor.svelte'
   import { clone, lines, sharedFields, sharedGroups, listenerNames, type GlobalSettings, type Endpoint, type Usage, type Listener, type HttpAccess } from './nginx-config'
-  let { initial, usage, disabled = false, onSave, onCancel }:
-    {initial: GlobalSettings; usage: Usage; disabled?: boolean; onSave: (value: GlobalSettings) => Promise<void>; onCancel: () => void} = $props()
+  let { initial, usage, section = 'policies', onSectionChange, disabled = false, onSave, onCancel }:
+    {initial: GlobalSettings; usage: Usage; section?: 'policies'|'settings'; onSectionChange?: (section: 'policies'|'settings') => void; disabled?: boolean; onSave: (value: GlobalSettings) => Promise<void>; onCancel: () => void} = $props()
   // Capture the saved configuration once per editor mount, without resetting
   // unsaved edits when the parent refreshes.
   const snapshot = untrack(() => clone(initial))
@@ -56,9 +56,14 @@
     } catch(e) {error=String(e)}
   }
 </script>
-<form onsubmit={e=>{e.preventDefault();void save()}}>
+<form onsubmit={e=>{e.preventDefault();void save()}} oninvalidcapture={e=>{
+  const target=e.target as HTMLElement
+  const pane=target.closest<HTMLElement>('[data-global-section]')
+  if(pane)onSectionChange?.(pane.dataset.globalSection as 'policies'|'settings')
+  for(let el=target.parentElement;el;el=el.parentElement)if(el instanceof HTMLDetailsElement)el.open=true
+}}>
   <fieldset {disabled}>
-    <details><summary>Public HTTP / certificate validation</summary>
+    <div data-global-section="settings" hidden={section!=='settings'}><details><summary>Public HTTP / certificate validation</summary>
     <p class="muted">Linux firewall and upstream NAT are externally managed. The router-specific firmware WAN gate is not available on Linux. Listener and HTTP lifecycle settings are identical.</p>
     {#if http.wan}<p class="form-error">This configuration contains a router-only WAN gate. Saving removes it; release existing router-owned rules before migration.</p>{/if}
     <label><input type="checkbox" bind:checked={manageHttp} disabled={snapshot.http_access !== undefined} /> Configure HTTP access lifecycle</label>
@@ -72,7 +77,7 @@
       {#if http.mode==='renewal_only'}<p class="muted">Validation-only mode closes managed public HTTP outside HTTP-01 batches. Normal HTTP redirects are unavailable. DNS-01 never opens a window.</p>{#if !http.externally_managed_wan}<p class="form-error" role="alert">HTTP-01 issuance requires explicit external WAN management. Acknowledge this only after configuring the host firewall and upstream ingress.</p>{/if}{:else if http.mode==='off'}<p class="muted">HTTP-01 is disabled. Use DNS-01 or enable certificate validation only.</p>{:else}<p class="muted">Normal HTTP redirects are enabled where configured; external ingress remains operator-managed.</p>{/if}
     {/if}
     </details>
-    <details><summary>Listener profiles</summary>
+    </div><div data-global-section="policies" hidden={section!=='policies'}><details><summary>Listener profiles</summary>
       <h4>Legacy listener</h4>
       <NginxFields fields={sharedFields.slice(0,3)} bind:value={draft.shared} {disabled}/>
       <p class="muted">Used by: {used('listener','legacy').join(', ') || 'No saved references'}</p>
@@ -121,17 +126,18 @@
       <p class="muted">Changing defaults affects all managed sites that inherit them.</p>
       <NginxPolicyEditor bind:value={draft.site_defaults} global={draft} defaults {disabled}/>
     </details>
-    <details><summary>Advanced global settings</summary>
+    </div><div data-global-section="settings" hidden={section!=='settings'}><details><summary>Advanced global settings</summary>
       {#each sharedGroups as [title,keys]}<details><summary>{title}</summary><NginxFields fields={sharedFields.filter(f => keys.includes(f.key))} bind:value={draft.shared} {disabled}/></details>{/each}
       {#if draft.shared.nginx_daemon===false}<p class="form-error" role="alert">Warning: foreground Nginx prevents startup scripts from continuing. Disable background mode only for a foreground supervisor.</p>{/if}
       <label>Shared domain suffixes (one per line)<textarea bind:value={suffixes} rows="4"></textarea></label>
     </details>
-    <p class="muted">Save validates the full configuration, regenerates managed sites, tests Nginx and reloads if running. Invalid changes are rolled back by the server.</p>
+    </div><p class="muted">Save validates the full configuration, regenerates managed sites, tests Nginx and reloads if running. Invalid changes are rolled back by the server.</p>
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     <button type="submit">Save global settings</button>
   </fieldset><button type="button" onclick={onCancel}>Close editor</button>
 </form>
 <style>
+  [hidden]{display:none!important}
   fieldset{border:0;padding:0;margin:0;min-width:0}
   .editor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end}
   details{margin:12px 0;padding:10px;border:1px solid var(--border, #8884);border-radius:6px}
