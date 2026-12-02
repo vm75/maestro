@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import NginxFields from './NginxFields.svelte'
   import NginxPolicyEditor from './NginxPolicyEditor.svelte'
-  import { clone, lines, sharedFields, listenerNames, type GlobalSettings, type Endpoint, type Usage, type Listener, type HttpAccess } from './nginx-config'
+  import { clone, lines, sharedFields, sharedGroups, listenerNames, type GlobalSettings, type Endpoint, type Usage, type Listener, type HttpAccess } from './nginx-config'
   let { initial, usage, disabled = false, onSave, onCancel }:
     {initial: GlobalSettings; usage: Usage; disabled?: boolean; onSave: (value: GlobalSettings) => Promise<void>; onCancel: () => void} = $props()
   // Capture the saved configuration once per editor mount, without resetting
@@ -58,7 +58,7 @@
 </script>
 <form onsubmit={e=>{e.preventDefault();void save()}}>
   <fieldset {disabled}>
-    <h3>Public HTTP / certificate validation</h3>
+    <details><summary>Public HTTP / certificate validation</summary>
     <p class="muted">Linux firewall and upstream NAT are externally managed. The router-specific firmware WAN gate is not available on Linux. Listener and HTTP lifecycle settings are identical.</p>
     {#if http.wan}<p class="form-error">This configuration contains a router-only WAN gate. Saving removes it; release existing router-owned rules before migration.</p>{/if}
     <label><input type="checkbox" bind:checked={manageHttp} disabled={snapshot.http_access !== undefined} /> Configure HTTP access lifecycle</label>
@@ -71,7 +71,8 @@
       </div>
       {#if http.mode==='renewal_only'}<p class="muted">Validation-only mode closes managed public HTTP outside HTTP-01 batches. Normal HTTP redirects are unavailable. DNS-01 never opens a window.</p>{#if !http.externally_managed_wan}<p class="form-error" role="alert">HTTP-01 issuance requires explicit external WAN management. Acknowledge this only after configuring the host firewall and upstream ingress.</p>{/if}{:else if http.mode==='off'}<p class="muted">HTTP-01 is disabled. Use DNS-01 or enable certificate validation only.</p>{:else}<p class="muted">Normal HTTP redirects are enabled where configured; external ingress remains operator-managed.</p>{/if}
     {/if}
-    <details open><summary>Listener profiles</summary>
+    </details>
+    <details><summary>Listener profiles</summary>
       <h4>Legacy listener</h4>
       <NginxFields fields={sharedFields.slice(0,3)} bind:value={draft.shared} {disabled}/>
       <p class="muted">Used by: {used('listener','legacy').join(', ') || 'No saved references'}</p>
@@ -92,7 +93,7 @@
       {/each}
       <label>New listener name<input bind:value={listenerName}/></label><button type="button" onclick={()=>add('listener')}>Add listener</button>
     </details>
-    <details open><summary>Client access rules</summary>
+    <details><summary>Client access rules</summary>
       <label>Legacy allowed IPs/networks (one per line)<textarea bind:value={allowed} rows="4"></textarea></label>
       <p class="muted">Used by: {used('access','legacy').join(', ') || 'No saved references'}</p>
       {#each Object.entries(draft.access_policies) as [name,policy] (name)}
@@ -121,7 +122,7 @@
       <NginxPolicyEditor bind:value={draft.site_defaults} global={draft} defaults {disabled}/>
     </details>
     <details><summary>Advanced global settings</summary>
-      <NginxFields fields={sharedFields.slice(3)} bind:value={draft.shared} {disabled}/>
+      {#each sharedGroups as [title,keys]}<details><summary>{title}</summary><NginxFields fields={sharedFields.filter(f => keys.includes(f.key))} bind:value={draft.shared} {disabled}/></details>{/each}
       {#if draft.shared.nginx_daemon===false}<p class="form-error" role="alert">Warning: foreground Nginx prevents startup scripts from continuing. Disable background mode only for a foreground supervisor.</p>{/if}
       <label>Shared domain suffixes (one per line)<textarea bind:value={suffixes} rows="4"></textarea></label>
     </details>

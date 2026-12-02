@@ -114,13 +114,13 @@
   let busy = $state(false)
   let actionError = $state('')
   let actionMessage = $state('')
-  let siteKind = $state('domain')
+  let siteKind = $state('subdomain')
   let siteDomain = $state('')
   let siteName = $state('')
   let siteUpstream = $state('')
   let editingSite = $state<Site | null>(null)
   let siteSettings = $state<Settings>({})
-  let siteEnabled = $state(false)
+  let siteEnabled = $state(true)
   let siteServerNames = $state('')
   let siteContent = $state('')
   let customSite = $state(false)
@@ -155,7 +155,7 @@
     } catch (failure) { actionError = String(failure) }
     finally { busy = false }
   }
-  function resetSite() { editingSite = null; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = false; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
+  function resetSite() { editingSite = null; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
   async function saveSite() {
     try {
       const body = { ...(customSite ? {content: siteContent} : {settings: siteSettings}), upstream: siteUpstream.trim(), server_names: siteKind === 'subfolder' ? [] : siteServerNames.trim().split(/\s+/).filter(Boolean) }
@@ -265,8 +265,8 @@
             {#if siteKind==='domain' || editingSite}<label>Domain <input bind:value={siteDomain} required disabled={!!editingSite} /></label>{:else}<label>Parent domain <select bind:value={siteDomain} required><option value="">Choose a domain</option>{#each sites.filter(s=>s.kind==='domain') as parent}<option value={parent.domain}>{parent.domain}{parent.enabled?'':' (disabled)'}</option>{/each}</select></label>{/if}
             {#if siteKind !== 'domain'}<label>Name <input bind:value={siteName} required disabled={!!editingSite} /></label>{/if}
             {#if customSite || proxyActive(siteKind,siteSettings,settings?.site_defaults ?? {})}<label>Upstream <input bind:value={siteUpstream} placeholder="http://127.0.0.1:8080" /></label>{/if}
-            {#if siteKind!=='subfolder'}<label>Server names (optional, space separated) <textarea rows="2" bind:value={siteServerNames}></textarea></label>{/if}
-            <label><input type="checkbox" bind:checked={customSite} disabled={!!editingSite} /> Custom Nginx configuration</label>
+            {#if siteKind!=='subfolder'}<details><summary>Hostname aliases (optional)</summary><label>Hostnames (space separated) <textarea rows="2" bind:value={siteServerNames}></textarea></label></details>{/if}
+            <details open={customSite}><summary>Expert configuration mode</summary><label><input type="checkbox" bind:checked={customSite} disabled={!!editingSite} /> Custom Nginx configuration</label></details>
             {#if customSite}<label>Configuration <textarea bind:value={siteContent} rows="8" required></textarea></label>
             {:else if settings}
               {#key siteKind+'|'+(editingSite?.name ?? '')}
@@ -274,14 +274,13 @@
               {/key}
               {#if previewBusy}<p role="status">Resolving effective access…</p>{/if}
               {#if previewError}<p class="form-error">{previewError}</p>{/if}
-              {#if preview}<div class="policy-note">
-                <strong>Effective access</strong>
+              {#if preview}<details class="policy-note"><summary>Effective access</summary>
                 <p>Listener: {preview.listener_profile} · Access: {preview.access_policy}{preview.inherited_from ? ' · Parent: '+preview.inherited_from : ''}</p>
                 <p>{preview.inherited_from ? 'The parent domain restricts allowed sources and controls the listener; proxy settings and routes inherit global defaults.' : ''}</p>
                 <p>HTTPS: {preview.https.map(e=>e.address+':'+e.port).join(', ') || 'None'} · HTTP: {preview.http.map(e=>e.address+':'+e.port).join(', ') || 'None'}</p>
                 <p>Allowed sources: {preview.allowed_sources === null ? 'Public' : preview.allowed_sources.join(', ') || 'Denied'}</p>{#if siteKind!=='domain' && sites.some(s=>s.kind==='domain' && s.domain===siteDomain && !s.enabled)}<p class="form-error">Containing domain is disabled.</p>{/if}
                 {#each (proxyActive(siteKind,siteSettings,settings?.site_defaults ?? {})?preview.routes:[]) as route}<p><code>{route.path}</code> · {route.access_policy} · {route.allowed_sources === null ? 'Public' : route.allowed_sources.join(', ') || 'Denied'}</p>{/each}
-              </div>{/if}
+              </details>{/if}
             {:else}<p class="form-error">Load global settings before editing managed sites.</p>{/if}
             {#if !editingSite}<label><input type="checkbox" bind:checked={siteEnabled}/> Enable after creating</label>{/if}
             {#if allowWrites}<button type="submit" disabled={busy || (!customSite && !settings)}>Save site</button>{/if}</fieldset>
@@ -291,7 +290,7 @@
       {/if}
     </section>
     <section class="panel"><div class="resource-heading"><h2>Setup quick reference</h2><button type="button" onclick={openReference}>Open guide</button></div><p>Settings for PWAs, WordPress, and media servers.</p></section>
-    <section class="panel" bind:this={globalSection}><div class="resource-heading"><h2>Global settings</h2></div><p>Shared listeners, client allowlists and defaults inherited by managed sites.</p>
+    <section class="panel" bind:this={globalSection}><div class="resource-heading"><h2>Shared policies &amp; settings</h2></div><p>Shared listeners, client allowlists and defaults inherited by managed sites.</p>
       {#if settings}
         <dl class="shared-stats"><div><dt>Listener profiles</dt><dd>{Object.keys(settings.listener_profiles).length}</dd></div><div><dt>Access policies</dt><dd>{Object.keys(settings.access_policies).length}</dd></div><div><dt>Limit policies</dt><dd>{Object.keys(settings.limit_policies).length}</dd></div><div><dt>Allowed IP entries</dt><dd>{settings.allowed_ips.length}</dd></div></dl>
         {#if globalDraft}<NginxGlobalEditor initial={globalDraft} {usage} disabled={busy || !allowWrites} onSave={saveGlobal} onCancel={closeGlobal}/>

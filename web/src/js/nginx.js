@@ -9,9 +9,14 @@
       const port=o?.effective_access?.https?.[0]?.port, split=target.indexOf('/'), host=split < 0 ? target : target.slice(0,split), path=split < 0 ? '' : target.slice(split);
       window.open(`https://${host}${port && port !== 443 ? ':'+port : ''}${path}`,'_blank','noopener,noreferrer');
     }
-    function nginxObjectRow(o) { const child = o.kind !== 'domain', kind = esc(o.kind), domain = esc(o.domain), name = esc(o.name); return `<tr class="${child ? 'nginx-child-row' : 'nginx-domain-row'}"><td><strong>${esc(o.display_name || o.name)}</strong> <span class="tag">${kind}</span></td><td>${o.port ?? '<span class="muted">—</span>'}</td><td>${o.managed ? '<span class="tag">Managed</span>'+nginxRowAccess(o) : '<span class="muted">Custom configuration</span>'}</td><td>${nginxObjectStatus(o)}</td><td><div class="row-actions"><button class="btn small" onclick="editNginxObject('${kind}','${domain}','${name}')">Edit</button><button class="btn small" onclick="nginxObjectAction('${kind}','${domain}','${name}','${o.enabled ? 'disable' : 'enable'}')">${o.enabled ? 'Disable' : 'Enable'}</button><button class="btn small danger" onclick="deleteNginxObject('${kind}','${domain}','${name}')">Delete</button><button class="btn small action" title="Launch site" aria-label="Launch site" onclick="launchNginxSite('${kind}','${domain}','${name}')"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Open URL"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg></button></div></td></tr>` }
+    function nginxObjectRow(o) { const child = o.kind !== 'domain', kind = esc(o.kind), domain = esc(o.domain), name = esc(o.name); return `<tr class="${child ? 'nginx-child-row' : 'nginx-domain-row'}" data-nginx-search="${esc([o.domain,o.name,o.upstream,o.effective_access?.access_policy].filter(Boolean).join(' '))}"><td><strong>${esc(o.display_name || o.name)}</strong> <span class="tag">${kind}</span></td><td>${o.port ?? '<span class="muted">—</span>'}</td><td>${o.managed ? '<span class="tag">Managed</span>'+nginxRowAccess(o) : '<span class="muted">Custom configuration</span>'}</td><td>${nginxObjectStatus(o)}</td><td><div class="row-actions"><button class="btn small" onclick="editNginxObject('${kind}','${domain}','${name}')">Edit</button><button class="btn small" onclick="nginxObjectAction('${kind}','${domain}','${name}','${o.enabled ? 'disable' : 'enable'}')">${o.enabled ? 'Disable' : 'Enable'}</button><button class="btn small danger" onclick="deleteNginxObject('${kind}','${domain}','${name}')">Delete</button><button class="btn small action" title="Launch site" aria-label="Launch site" onclick="launchNginxSite('${kind}','${domain}','${name}')"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Open URL"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg></button></div></td></tr>` }
     function nginxObjectRows(objects) { const sort = tableSorts.nginx, compare = (a, b) => sort.dir * compareTableValues(a, b, sort.key) || (a.kind || '').localeCompare(b.kind || '') || (a.display_name || a.name).localeCompare(b.display_name || b.name), domains = objects.filter(o => o.kind === 'domain').sort(compare), children = objects.filter(o => o.kind !== 'domain'), rows = []; domains.forEach(domain => { rows.push(domain); if (domain.enabled) rows.push(...children.filter(child => child.domain === domain.domain).sort(compare)) }); const knownDomains = new Set(domains.map(domain => domain.domain)); rows.push(...children.filter(child => !knownDomains.has(child.domain)).sort(compare)); return rows.map(nginxObjectRow).join('') }
-    async function loadNginxObjects() { try { state.nginxObjects = await api('/nginx/objects'); document.getElementById('nginx-objects-body').innerHTML = state.nginxObjects.length ? nginxObjectRows(state.nginxObjects) : emptyRow(5, 'No nginx sites'); updateSortHeaders('nginx') } catch (e) { toast(e.message, true) } }
+    function nginxFilterSites() {
+      const query=document.getElementById('nginx-site-filter').value.trim().toLowerCase();
+      const rows=document.querySelectorAll('#nginx-objects-body tr');
+      rows.forEach(row => {row.hidden=!!query && !(row.textContent+' '+(row.dataset.nginxSearch || '')).toLowerCase().includes(query)});
+    }
+    async function loadNginxObjects() { try { state.nginxObjects = await api('/nginx/objects'); document.getElementById('nginx-objects-body').innerHTML = state.nginxObjects.length ? nginxObjectRows(state.nginxObjects) : emptyRow(5, 'No nginx sites'); updateSortHeaders('nginx'); nginxFilterSites() } catch (e) { toast(e.message, true) } }
     async function loadNginxStatus() { try { const s = await api('/nginx/status'); document.getElementById('nginx-status').innerHTML = `${status(s.running)} <span title="Config: ${esc(s.config_path)} · Root: ${esc(s.root_dir)}">Config <code>${esc(s.config_path)}</code></span>` } catch (e) { document.getElementById('nginx-status').textContent = e.message } }
     function openNginxReference() { document.getElementById('nginx-reference-modal').showModal() }
     const nginxPolicyFields = [
@@ -20,7 +25,7 @@
       ['disable_root', 'Return 404 at domain root', 'bool', true], ['enable_large_upload', 'Large uploads', 'bool', false],
       ['enable_longlived', 'Long-lived connections', 'bool', false], ['enable_streaming', 'Stream responses', 'bool', false],
       ['enable_byte_ranges', 'Byte ranges', 'bool', false],
-      ['enable_restricted_sessions', 'LAN-only Sessions route', 'bool', false],
+      ['enable_restricted_sessions', 'Restricted Sessions route', 'bool', false],
       ['clear_origin', 'Clear Origin header', 'bool', false], ['access_log', 'Ordinary access logging', 'bool', true],
       ['backend_auth', 'Backend authentication', 'bool', false], ['hide_etag', 'Hide ETag', 'bool', false],
       ['x_frame_options', 'X-Frame-Options', ['sameorigin', 'deny', 'upstream'], 'sameorigin'],
@@ -115,11 +120,12 @@
       form.nginxProxyActive = proxy;
       form.querySelector('[data-nginx-path-controls]').hidden = !proxy;
       form.querySelector('[data-nginx-container-help]').hidden = proxy;
+      form.querySelector('[data-nginx-capabilities]').hidden = !proxy;
       const largeUpload = effective('enable_large_upload'), sse = effective('proxy_transport') === 'sse';
       const routeText = form.elements.routes.value.trim();
       let routeDefaults = !!routeText;
       try { routeDefaults = (routeText ? JSON.parse(routeText) : inherited.routes || []).length > 0 } catch { }
-      for (const field of form.querySelectorAll('[data-nginx-setting]')) {
+      for (const field of form.querySelectorAll('[data-nginx-setting]:not([data-location-setting])')) {
         const key = field.dataset.nginxSetting;
         let visible = proxy || key === 'enable_lanonly' || key === 'x_frame_options' || nginxDomainPolicyKeys.has(key);
         if (visible && !nginxDomainPolicyKeys.has(key) && key !== 'enable_lanonly') {
@@ -134,6 +140,10 @@
       }
       form.querySelector('[data-nginx-upstream]').hidden = !proxy;
       form.querySelector('[data-nginx-routes]').hidden = !proxy;
+      for (const section of form.querySelectorAll('[data-policy-group]')) {
+        const fields = [...section.querySelectorAll('[data-nginx-setting]')];
+        section.hidden = fields.length > 0 && fields.every(field => field.hidden) && !section.querySelector('[name=restricted_sessions_policy]');
+      }
     }
     const nginxSharedFields = [
       ['router_ip', 'Listen address', 'text', '127.0.0.1'], ['http_port', 'HTTP port', 'number', 80], ['https_port', 'HTTPS port', 'number', 443],
@@ -146,13 +156,33 @@
       ['pwa_shell_cache_control', 'PWA shell Cache-Control', 'text', 'no-cache, no-store, must-revalidate'],
       ['pwa_asset_cache_control', 'PWA asset Cache-Control', 'text', 'public, max-age=31536000, immutable']
     ];
+
+    const nginxCommonKeys = ["enable_longlived","enable_large_upload","enable_streaming","cache_policy"];
+    const nginxPolicyGroups = [["Connections & transport",["proxy_transport","proxy_connect_timeout","proxy_session_timeout"]],["Uploads & streaming",["client_max_body_size","large_upload_max_body_size","client_upload_timeout","enable_byte_ranges"]],["Caching",["hide_etag"]],["Authentication & security",["limit_policy","backend_auth","x_frame_options","enable_restricted_sessions"]],["Headers & routing",["forwarded_for","clear_origin","disable_proxy_redirect","spa_fallback","rewrite_to","cors_origin"]],["Logging",["access_log"]],["Domain applications",["enable_subfolders","disable_root"]]];
+    const nginxSharedGroups = [["DNS resolution",["resolver_addr","resolver_validity"]],["Workers & resources",["worker_processes","worker_connections","nginx_daemon","nginx_user"]],["Directories & runtime",["var_dir","acme_challenge_dir","temp_dir"]],["Global caching defaults",["pwa_shell_cache_control","pwa_asset_cache_control"]]];
+    function nginxGroupedFields(fields, values, inherited, prefix = '', extra = {}, groups = nginxPolicyGroups) {
+      const rendered = new Set();
+      const html = groups.map(([title, keys]) => {
+        const members = fields.filter(([key]) => keys.includes(key));
+        members.forEach(([key]) => rendered.add(key));
+        const additional = extra[title] || '';
+        if (!members.length && !additional) return '';
+        const count = members.filter(([key]) => Object.prototype.hasOwnProperty.call(values,key)).length;
+        return `<details class="nginx-settings-accordion" data-policy-group><summary><span>${esc(title)}</span><span class="muted">${count ? count + ' overrides' : 'Defaults'}</span></summary><div class="nginx-accordion-content"><div class="form-grid">${nginxSettingsFields(members,values,inherited,prefix)}${additional}</div></div></details>`;
+      }).join('');
+      const remaining = fields.filter(([key]) => !rendered.has(key));
+      return html + (remaining.length ? nginxSettingsFields(remaining,values,inherited,prefix) : '');
+    }
+    function nginxCapabilities(fields, values, inherited, prefix = '') {
+      return `<div data-nginx-capabilities><h3>Proxy capabilities</h3><div class="form-grid">${nginxSettingsFields(fields.filter(([key]) => nginxCommonKeys.includes(key)),values,inherited,prefix)}</div></div>`;
+    }
     function nginxSettingsFields(fields, values = {}, inherited = {}, prefix = '') {
       return fields.map(([key, label, type, fallback]) => {
         const value = values[key], base = inherited[key] ?? fallback, name = prefix + key, id = 'nginx-setting-' + name;
         let control;
         if (type === 'bool' || Array.isArray(type)) {
           const options = type === 'bool' ? [true, false] : type;
-          control = `<select class="input" name="${name}" id="${id}"><option value="">Use default (${esc(String(base))})</option>${options.map(option => `<option value="${esc(String(option))}" ${value === option ? 'selected' : ''}>${type === 'bool' ? (option ? 'Yes' : 'No') : esc(option)}</option>`).join('')}</select>`;
+          control = `<select class="input" name="${name}" id="${id}"><option value="">Inherit (${esc(type === 'bool' ? (base ? 'Yes' : 'No') : String(base))})</option>${options.map(option => `<option value="${esc(String(option))}" ${value === option ? 'selected' : ''}>${type === 'bool' ? (option ? 'Yes' : 'No') : esc(option)}</option>`).join('')}</select>`;
         } else control = `<input class="input" name="${name}" id="${id}" type="${type === 'number' ? 'number' : 'text'}" value="${esc(value ?? (key === 'nginx_user' ? fallback : ''))}" placeholder="${esc(String(base))}">`;
         const warning = key === 'nginx_daemon' ? '<p class="notice" role="alert" data-nginx-daemon-warning hidden>Warning: foreground nginx prevents init.d startup scripts from continuing. Disable background mode only for a foreground supervisor.</p>' : '';
         return `<div class="field" data-nginx-setting="${esc(key)}">${nginxFieldHeading(key, label, id)}${control}${warning}</div>`;
@@ -435,10 +465,7 @@
                   <select class="input" name="default_listener_profile" id="default-listener-profile">${nginxListenerOptions(settings,settings.site_defaults.listener_profile || '')}</select>
                 </div>
                 ${nginxAccessControl(settings,settings.site_defaults,'default_')}
-                ${nginxSettingsFields(nginxPolicyFields.filter(([key]) => key !== 'enable_lanonly'),settings.site_defaults,{},'default_')}
-                ${nginxSessionPolicyControl(settings,settings.site_defaults,'default_')}
-                ${nginxRoutesField(settings.site_defaults,'default_routes')}
-              </div>
+                </div>${nginxCapabilities(nginxPolicyFields,settings.site_defaults,{},'default_')}${nginxGroupedFields(nginxPolicyFields.filter(([key]) => key !== 'enable_lanonly' && !nginxCommonKeys.includes(key)),settings.site_defaults,{},'default_',{'Authentication & security':nginxSessionPolicyControl(settings,settings.site_defaults,'default_')})}${nginxRoutesField(settings.site_defaults,'default_routes')}
             </div>
           </details>
 
@@ -451,7 +478,7 @@
           <details class="nginx-settings-accordion">
             <summary><span>Advanced global settings</span></summary>
             <div class="nginx-accordion-content">
-              <div class="form-grid">${nginxSettingsFields(advancedFields,settings.shared)}</div>
+              ${nginxGroupedFields(advancedFields,settings.shared,{},'',{},nginxSharedGroups)}
               <div class="field full" style="margin-top: 12px;">
                 <label for="nginx-limit-policies">Request limit policies (JSON object)</label>
                 <textarea class="input nginx-mono-textarea" id="nginx-limit-policies" name="limit_policies">${esc(JSON.stringify(settings.limit_policies || {},null,2))}</textarea>
@@ -499,8 +526,17 @@
         form.addEventListener('input',update); form.addEventListener('change',update); update();
       } catch (e) { toast(e.message,true) }
     }
-    function nginxIngressFields(kind, global, settings) {
-      return `<div data-nginx-ingress><div class="form-grid">${kind === 'subfolder' ? '<div class="field"><label>Listener (inherited from domain)</label><span data-listener-inherited>Resolving…</span></div>' : `<div class="field"><label for="site-listener">Listener</label><select class="input" id="site-listener" name="listener_profile">${nginxListenerOptions(global,settings.listener_profile || '')}</select></div>`}${nginxAccessControl(global,settings)}${kind === 'domain' ? `<div class="field"><label>Root application<select class="input" name="disable_root"><option value="" ${settings.disable_root === undefined ? 'selected' : ''}>Use configured default</option><option value="false" ${settings.disable_root === false ? 'selected' : ''}>Serve upstream at root</option><option value="true" ${settings.disable_root === true ? 'selected' : ''}>Subfolder container only</option></select></label></div>` : ''}</div><button type="button" class="btn small" onclick="nginxManageFromSite()">Manage listeners and access rules</button><div class="notice" data-effective-access aria-live="polite">Resolving effective access…</div><p class="hint" data-nginx-container-help hidden>This domain is a subfolder container. Configure path rules on each subfolder application; root application rules are inactive.</p><div data-nginx-path-controls><div class="field"><label for="nginx-block-path">Blocked paths</label><input class="input" id="nginx-block-path" data-block-path placeholder="/admin"><label><input type="checkbox" data-block-subpaths checked> Include subpaths</label><button type="button" class="btn small" onclick="nginxAddBlockedPath(this.form)">Block path</button></div><details><summary>Path access rules</summary><div data-simple-routes></div><button type="button" class="btn small" onclick="nginxAddPathRule(this.form)">Add path rule</button><p class="hint">A child rule cannot remove a parent restriction. Regex, nested and proxy-specific settings remain in Advanced route policies.</p></details></div></div>`;
+    function nginxListenerField(kind,global,settings) {
+      return kind === 'subfolder' ? '<div class="field"><label>Listener (inherited from domain)</label><span data-listener-inherited>Resolving…</span></div>' : `<div class="field"><label for="site-listener">Listener profile</label><select class="input" id="site-listener" name="listener_profile">${nginxListenerOptions(global,settings.listener_profile || '')}</select></div>`;
+    }
+    function nginxIngressFields(kind, global, settings, policyFields) {
+      return `<div data-nginx-ingress><div class="form-grid">${nginxAccessControl(global,settings)}${kind === 'domain' ? `<div class="field"><label>Root application<select class="input" name="disable_root"><option value="" ${settings.disable_root === undefined ? 'selected' : ''}>Use configured default</option><option value="false" ${settings.disable_root === false ? 'selected' : ''}>Serve upstream at root</option><option value="true" ${settings.disable_root === true ? 'selected' : ''}>Subfolder container only</option></select></label></div>` : ''}</div>
+      ${nginxCapabilities(policyFields,settings,global.site_defaults)}
+      <p class="hint" data-nginx-container-help hidden>This domain is a subfolder container. Configure locations on each application.</p>
+      <div data-nginx-path-controls><details ${(settings.routes ?? global.site_defaults.routes)?.length ? 'open' : ''}><summary>Locations · access and proxy overrides</summary><div data-simple-routes></div>
+      <div class="form-grid"><div class="field"><label for="nginx-block-path">Path</label><input class="input" id="nginx-block-path" data-block-path placeholder="/admin"></div><div class="field"><label for="nginx-quick-access">Access rule</label><select class="input" id="nginx-quick-access" data-quick-access>${nginxAccessOptions(global,'deny','parent rule')}</select></div></div>
+      <label><input type="checkbox" data-block-subpaths checked> Include subpaths</label><button type="button" class="btn small" onclick="nginxAddBlockedPath(this.form)">Add location</button><button type="button" class="btn small" onclick="nginxAddPathRule(this.form)">Add advanced match</button><p class="hint">A child rule cannot remove a parent restriction. Advanced route policies preserve nested routes and supplemental limits.</p>${nginxRoutesField(settings)}</details></div>
+      <details><summary>Effective access</summary><div class="notice" data-effective-access aria-live="polite">Resolving effective access…</div></details></div>`;
     }
     function nginxRouteData(form) {
       const value = form.elements.routes.value.trim();
@@ -542,11 +578,12 @@
       try {
         const input=form.querySelector('[data-block-path]'), path=input.value.trim().replace(/\/+$/,'');
         if (!path.startsWith('/') || path === '' || /[\s?#;{}"']/.test(path)) throw new Error('Enter an application path such as /admin; use Block all to deny the whole site.');
-        const routes=nginxRouteData(form), additions=[{path,match:'exact',access_policy:'deny'}];
-        if (form.querySelector('[data-block-subpaths]').checked) additions.push({path:path+'/',match:'prefix',access_policy:'deny'});
+        const policy=form.querySelector('[data-quick-access]').value, access=policy ? {access_policy:policy} : {};
+        const routes=nginxRouteData(form), additions=[{path,match:'exact',...access}];
+        if (form.querySelector('[data-block-subpaths]').checked) additions.push({path:path+'/',match:'prefix',...access});
         for (const addition of additions) {
           const existing=routes.find(route => route.path === addition.path && (route.match || 'prefix') === addition.match);
-          if (existing && existing.access_policy !== 'deny') throw new Error(`An access rule already exists for ${addition.path}; edit it instead of adding a conflicting block.`);
+          if (existing && nginxSelectedAccess(existing) !== policy) throw new Error(`An access rule already exists for ${addition.path}; edit it instead of adding a conflicting block.`);
           if (!existing) routes.push(addition);
         }
         nginxSetRoutes(form,routes); nginxRenderPathRules(form); input.value=''; nginxScheduleAccessPreview(form);
@@ -616,7 +653,7 @@
         const existing = !!domain, row = existing ? await api(nginxObjectUrl({ kind, domain, name })) : null, global = await api('/nginx/settings');
         const settings = row?.settings || {}, custom = existing && row.settings === null, policyFields = nginxPolicyFieldsFor(kind);
         const identity = `<div class="field">${nginxFieldHeading(kind === 'domain' ? 'domain' : 'parent_domain', kind === 'domain' ? 'Domain' : 'Parent domain', 'nginx-object-domain')}${existing ? `<input class="input" name="domain" id="nginx-object-domain" value="${esc(domain)}" readonly>` : kind === 'domain' ? '<input class="input" name="domain" id="nginx-object-domain" placeholder="example.com" required>' : `<select class="input" name="domain" id="nginx-object-domain" required>${nginxDomainOptions()}</select>`}</div>${kind === 'domain' ? '' : `<div class="field">${nginxFieldHeading('site_name', kind + ' name', 'nginx-object-name')}<input class="input" id="nginx-object-name" name="name" value="${esc(name)}" ${existing ? 'readonly' : 'required'}></div>`}`;
-        openEditor(existing ? `Edit ${kind}: ${name}` : `Add ${kind}`, `<form id="nginx-object-form" class="form"><div class="site-toolbar"><span class="hint">${custom ? 'Custom configuration' : 'Blank settings inherit global defaults · ? for help'}</span><button type="button" class="btn small" onclick="openNginxReference()">Setup guide</button></div><div class="form-grid">${identity}${kind === 'subfolder' ? '' : `<div class="field">${nginxFieldHeading('server_names', 'Hostnames / aliases', 'nginx-object-server-names')}<textarea class="input" id="nginx-object-server-names" name="server_names">${esc((row?.server_names || []).join('\n'))}</textarea></div>`}<div class="field" data-nginx-upstream>${nginxFieldHeading('upstream', 'Upstream URL', 'nginx-object-upstream')}<input class="input" id="nginx-object-upstream" name="upstream" value="${esc(row?.upstream || '')}" placeholder="http://192.168.1.10:8080"></div>${custom ? '<input type="hidden" name="mode" value="custom">' : '<input type="hidden" name="mode" value="managed">'}</div><div class="site-options" data-managed-settings ${custom ? 'hidden' : ''}>${nginxIngressFields(kind,global,settings)}<details><summary>Advanced proxy settings</summary><div class="form-grid site-policy-grid">${nginxSettingsFields(policyFields.filter(([key]) => key !== 'disable_root'), settings, global.site_defaults)}${nginxSessionPolicyControl(global,settings)}</div>${nginxRoutesField(settings)}</details></div><div class="field" data-custom-settings ${custom ? '' : 'hidden'}>${nginxFieldHeading('content', 'Custom server configuration', 'nginx-object-content')}<textarea class="input" id="nginx-object-content" name="content" style="min-height:320px">${esc(custom ? row.content : '')}</textarea></div>${existing ? '' : `<div class="field">${nginxFieldHeading('enabled', 'Enable after creation', 'nginx-object-enabled')}<input type="checkbox" id="nginx-object-enabled" name="enabled"></div>`}</form>`, async () => {
+        openEditor(existing ? `Edit ${kind}: ${name}` : `Add ${kind}`, `<form id="nginx-object-form" class="form"><div class="site-toolbar"><span class="hint">${custom ? 'Custom configuration' : 'Blank settings inherit global defaults · ? for help'}</span><button type="button" class="btn small" onclick="openNginxReference()">Setup guide</button></div><div class="form-grid">${identity}${kind === 'subfolder' ? '' : `<details class="field"><summary>Hostname aliases</summary>${nginxFieldHeading('server_names', 'Hostnames / aliases', 'nginx-object-server-names')}<textarea class="input" id="nginx-object-server-names" name="server_names">${esc((row?.server_names || []).join('\n'))}</textarea></details>`}<div class="field" data-nginx-upstream>${nginxFieldHeading('upstream', 'Upstream URL', 'nginx-object-upstream')}<input class="input" id="nginx-object-upstream" name="upstream" value="${esc(row?.upstream || '')}" placeholder="http://192.168.1.10:8080"></div>${custom ? '<input type="hidden" name="mode" value="custom">' : '<input type="hidden" name="mode" value="managed">'}</div><div class="site-options" data-managed-settings ${custom ? 'hidden' : ''}>${nginxIngressFields(kind,global,settings,policyFields)}<details><summary>Advanced settings</summary><details class="nginx-settings-accordion"><summary>Network & listeners</summary><div class="nginx-accordion-content">${nginxListenerField(kind,global,settings)}<button type="button" class="btn small" onclick="nginxManageFromSite()">Manage shared policies</button></div></details>${nginxGroupedFields(policyFields.filter(([key]) => key !== 'disable_root' && !nginxCommonKeys.includes(key)),settings,global.site_defaults,'',{'Authentication & security':nginxSessionPolicyControl(global,settings)})}</details></div><div class="field" data-custom-settings ${custom ? '' : 'hidden'}>${nginxFieldHeading('content', 'Custom server configuration', 'nginx-object-content')}<textarea class="input" id="nginx-object-content" name="content" style="min-height:320px">${esc(custom ? row.content : '')}</textarea></div>${existing ? '' : `<div class="field">${nginxFieldHeading('enabled', 'Enable after creation', 'nginx-object-enabled')}<input type="checkbox" id="nginx-object-enabled" name="enabled" checked></div>`}</form>`, async () => {
           try {
             const f = document.getElementById('nginx-object-form'), domain = f.elements.domain.value.trim(), name = kind === 'domain' ? domain : f.elements.name.value.trim();
             const payload = { upstream: f.elements.upstream.value.trim(), server_names: kind === 'subfolder' ? [] : f.elements.server_names.value.split(/\s+/).filter(Boolean) };

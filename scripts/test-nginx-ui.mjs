@@ -92,6 +92,9 @@ try {
   await wait('document.getElementById("certificate-http-status").textContent.includes("HTTP closed")');
   await evaluate(`document.querySelector('[data-view="nginx"]').click()`);
   await evaluate('nginxObjectEditor("domain")'); await wait('!!document.querySelector("#nginx-object-form")');
+  assert.equal(await evaluate("document.querySelectorAll('#nginx-object-form [data-nginx-capabilities] [data-nginx-setting]').length"),4);
+  assert.equal(await evaluate("document.querySelector('#nginx-object-form [data-quick-access]').value"),'deny');
+  assert.ok(await evaluate("document.querySelectorAll('#nginx-object-form [data-policy-group]').length >= 6"));
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.domain.value='example.test'; f.elements.disable_root.value='false'; f.elements.upstream.value='http://127.0.0.1:9'; f.elements.listener_profile.value='internal'; f.elements.access_policy.value='trusted'; f.querySelector('[data-block-path]').value='/admin'; nginxAddBlockedPath(f); document.getElementById('editor-save').click()`);
   await wait('!document.getElementById("editor").open');
   let site=await api('/nginx/objects/domain/example.test/example.test');
