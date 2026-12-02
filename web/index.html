@@ -3082,7 +3082,7 @@
                   <select class="input" name="default_listener_profile" id="default-listener-profile">${nginxListenerOptions(settings,settings.site_defaults.listener_profile || '')}</select>
                 </div>
                 ${nginxAccessControl(settings,settings.site_defaults,'default_')}
-                </div>${nginxCapabilities(nginxPolicyFields,settings.site_defaults,{},'default_')}${nginxGroupedFields(nginxPolicyFields.filter(([key]) => key !== 'enable_lanonly' && !nginxCommonKeys.includes(key)),settings.site_defaults,{},'default_',{'Authentication & security':nginxSessionPolicyControl(settings,settings.site_defaults,'default_')})}${nginxRoutesField(settings.site_defaults,'default_routes')}
+                </div>${nginxCapabilities(nginxPolicyFields,settings.site_defaults,{},'default_')}${nginxGroupedFields(nginxPolicyFields.filter(([key]) => key !== 'enable_lanonly' && !nginxCommonKeys.includes(key)),settings.site_defaults,{},'default_',{'Authentication & security':nginxSessionPolicyControl(settings,settings.site_defaults,'default_')})}${nginxLocationControls(settings,settings.site_defaults,'default_routes')}
             </div>
           </details>
 
@@ -3128,7 +3128,8 @@
           } catch (e) { const error = f.querySelector('[data-form-error]'); error.textContent=e.message; error.hidden=false; }
         });
         const form=document.getElementById('nginx-settings-form');
-        form.nginxInitialFields=nginxSnapshotFields(form);
+        form.nginxGlobal=structuredClone(settings);form.nginxRouteName='default_routes';form.nginxInitialFields=nginxSnapshotFields(form);
+        nginxRenderPathRules(form);
         nginxGlobalTab(form,tab);
         form.addEventListener('invalid',event=>{
           const pane=event.target.closest('[data-global-pane]');
@@ -3136,6 +3137,7 @@
           for(let el=event.target.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
         },true);
         const update = event => {
+          if(event?.target===form.elements.default_routes)nginxRenderPathRules(form);
           form.querySelector('[data-nginx-daemon-warning]').hidden = form.elements.nginx_daemon.value !== 'false';
           const mode=form.elements.http_mode.value, managed=mode !== 'always' && form.elements.http_wan.value === 'managed';
           if (mode === 'always') form.elements.http_wan.value='unconfigured';
@@ -3161,40 +3163,60 @@
       return `<div data-nginx-ingress><div class="form-grid">${nginxAccessControl(global,settings)}${kind === 'domain' ? `<div class="field"><label>Root application<select class="input" name="disable_root"><option value="" ${settings.disable_root === undefined ? 'selected' : ''}>Use configured default</option><option value="false" ${settings.disable_root === false ? 'selected' : ''}>Serve upstream at root</option><option value="true" ${settings.disable_root === true ? 'selected' : ''}>Subfolder container only</option></select></label></div>` : ''}</div>
       ${nginxCapabilities(policyFields,settings,global.site_defaults)}
       <p class="hint" data-nginx-container-help hidden>This domain is a subfolder container. Configure locations on each application.</p>
-      <div data-nginx-path-controls><details ${(settings.routes ?? global.site_defaults.routes)?.length ? 'open' : ''}><summary data-location-summary>Locations · ${(settings.routes ?? global.site_defaults.routes ?? []).length} rules</summary><div data-simple-routes></div>
-      <div class="form-grid"><div class="field"><label for="nginx-block-path">Path</label><input class="input" id="nginx-block-path" data-block-path placeholder="/admin"></div><div class="field"><label for="nginx-quick-access">Access rule</label><select class="input" id="nginx-quick-access" data-quick-access>${nginxAccessOptions(global,'deny','parent rule')}</select></div></div>
-      <label><input type="checkbox" data-block-subpaths checked> Include subpaths</label><button type="button" class="btn small" onclick="nginxAddBlockedPath(this.form)">Add location</button><button type="button" class="btn small" onclick="nginxAddPathRule(this.form)">Add advanced match</button><p class="hint">A child rule cannot remove a parent restriction. Advanced route policies preserve nested routes and supplemental limits.</p>${nginxRoutesField(settings)}</details></div>
+      ${nginxLocationControls(global,settings)}
       <details><summary data-effective-summary>Effective access · resolving…</summary><div class="notice" data-effective-access aria-live="polite">Resolving effective access…</div></details></div>`;
     }
-    function nginxRouteData(form) {
-      const value = form.elements.routes.value.trim();
-      return structuredClone(value ? JSON.parse(value) : form.nginxGlobal.site_defaults.routes || []);
+    function nginxLocationControls(global,settings,name='routes'){
+      const routes=settings.routes??(name==='routes'?global.site_defaults.routes:[])??[];
+      return `<div data-nginx-path-controls><details ${routes.length?'open':''}><summary data-location-summary>Locations · ${routes.length} rules</summary><div data-simple-routes></div>
+        <div class="form-grid"><div class="field"><label for="nginx-block-path">Path</label><input class="input" id="nginx-block-path" data-block-path placeholder="/admin"></div><div class="field"><label for="nginx-quick-access">Access rule</label><select class="input" id="nginx-quick-access" data-quick-access>${nginxAccessOptions(global,'deny','parent rule')}</select></div></div>
+        <label><input type="checkbox" data-block-subpaths checked> Include subpaths</label><button type="button" class="btn small" onclick="nginxAddBlockedPath(this.form)">Add location</button><button type="button" class="btn small" onclick="nginxAddPathRule(this.form)">Add advanced match</button><button type="button" class="btn small" onclick="nginxResetRoutes(this.form,true)">${name==='routes'?'Inherit routes':'Reset default routes'}</button><button type="button" class="btn small" onclick="nginxResetRoutes(this.form,false)">Clear all routes</button>
+        <p class="hint">Child access cannot widen parent restrictions. Nested paths are relative to the application mount.</p>${nginxRoutesField(settings,name)}</details></div>`;
     }
-    function nginxRenderPathRules(form) {
-      const rows = form.querySelector('[data-simple-routes]');
-      if (!rows) return;
-      try {
-        const routes = nginxRouteData(form);
-        rows.innerHTML = routes.length ? '' : '<p class="muted">No path rules.</p>';
-        routes.forEach((route,index) => {
-          const row = document.createElement('div'); row.className='card'; row.dataset.pathRule=''; row.nginxRoute=route;
-          const routeFields=nginxPolicyFields.filter(([key])=>!nginxDomainPolicyKeys.has(key)&&!['enable_lanonly','enable_restricted_sessions'].includes(key)).map(field=>field[0]==='limit_policy'?[field[0],field[1],['default',...Object.keys(form.nginxGlobal.limit_policies||{})],field[3]]:field);
-          const inherited={...form.nginxGlobal.site_defaults,...nginxSiteSettings(form,form.nginxOriginalSettings,form.nginxFields)};
-          const prefix='location_'+index+'_';
-          row.nginxFields=routeFields;row.nginxPrefix=prefix;
-          row.innerHTML = `<div class="form-grid"><div class="field"><label>Path<input class="input" data-route-path value="${esc(route.path)}"></label></div><div class="field"><label>Match<select class="input" data-route-match>${[['prefix','Prefix (starts with)'],['exact','Exact path'],['regex','Regex'],['regex_i','Case-insensitive regex']].map(([key,label])=>`<option value="${key}" ${(route.match||'prefix')===key?'selected':''}>${label}</option>`).join('')}</select></label></div><div class="field"><label>Access rule<select class="input" data-route-access>${nginxAccessOptions(form.nginxGlobal,nginxSelectedAccess(route),'parent rule')}</select></label></div></div>
-          <details data-route-advanced ${nginxSelectedAccess(route)==='deny'?'hidden':''}><summary>Override location settings</summary>${nginxCapabilities(routeFields,route,inherited,prefix)}${nginxGroupedFields(routeFields.filter(([key])=>!nginxCommonKeys.includes(key)),route,inherited,prefix)}<p class="hint">Nested routes and supplemental rate limits remain available in Advanced route policies.</p></details>
-          <button type="button" class="btn small danger" onclick="const f=this.form; this.closest('[data-path-rule]').remove(); nginxPathRulesChanged(f)">Remove rule</button>`;
-          row.querySelectorAll('[data-nginx-setting]').forEach(el=>el.dataset.locationSetting='');
-          row.querySelectorAll('[data-policy-group]').forEach(el=>el.removeAttribute('data-policy-group'));
-          rows.appendChild(row);
-          row.nginxInitialFields=Object.fromEntries(routeFields.map(([key])=>[prefix+key,nginxFieldState(form,prefix+key)]));
-          row.addEventListener('input',() => nginxPathRulesChanged(form)); row.addEventListener('change',() => nginxPathRulesChanged(form));
-        });
-      } catch (error) { rows.textContent=`Advanced route draft: ${error.message}`; }
+    function nginxRouteControl(form){return form.elements[form.nginxRouteName||'routes']}
+    function nginxRouteData(form){
+      const value=nginxRouteControl(form).value.trim();
+      return structuredClone(value?JSON.parse(value):form.nginxRouteName==='default_routes'?[]:form.nginxGlobal.site_defaults.routes||[]);
     }
-    function nginxCollectPathRules(form) {
-      return [...form.querySelectorAll('[data-path-rule]')].map(row => {
+    function nginxResetRoutes(form,inherit){
+      if(!confirm(inherit?'Reset location overrides?':'Clear all location rules?'))return;
+      if(inherit){const source=nginxRouteControl(form);source.value='';source.dispatchEvent(new Event('input',{bubbles:true}))}
+      else {nginxSetRoutes(form,[]);nginxRenderPathRules(form);nginxPreviewRoutes(form)}
+    }
+    function nginxPreviewRoutes(form){if(form.nginxKind)nginxScheduleAccessPreview(form)}
+    function nginxRouteFields(global){return nginxPolicyFields.filter(([key])=>!nginxDomainPolicyKeys.has(key)&&key!=='enable_lanonly').map(field=>field[0]==='limit_policy'?[field[0],field[1],['default',...Object.keys(global.limit_policies||{})],field[3]]:field)}
+    function nginxRenderPathRules(form){
+      const rows=form.querySelector('[data-simple-routes]');if(!rows)return;
+      try{
+        const routes=nginxRouteData(form),global=form.nginxGlobal;
+        const inherited=form.nginxRouteName==='default_routes'?nginxMergeSettings(form,global.site_defaults,nginxPolicyFields,'default_'):{...global.site_defaults,...nginxSiteSettings(form,form.nginxOriginalSettings,form.nginxFields)};
+        const routeFields=nginxRouteFields(global);let nextId=0;
+        function render(container,list,parent,depth){
+          container.replaceChildren();
+          list.forEach(route=>{
+            const row=document.createElement('div'),prefix='location_'+nextId+++'_';
+            row.className='card';row.dataset.pathRule='';row.nginxRoute=route;row.nginxFields=routeFields;row.nginxPrefix=prefix;
+            const rate=route.rate_limit,children=route.children||[];
+            const rateControls=`<div class="field"><label><input type="checkbox" data-route-rate ${rate?'checked':''}> Supplemental location rate limit</label><div data-route-rate-fields ${rate?'':'hidden'}><label>Rate limit zone<input class="input" data-route-zone value="${esc(rate?.zone??'')}" placeholder="wplogin"></label><label>Burst (optional)<input class="input" type="number" min="0" max="100000" data-route-burst value="${esc(rate?.burst??'')}"></label></div></div>`;
+            const hasOverrides=Object.keys(route).some(key=>!['path','match','access_policy','enable_lanonly'].includes(key));
+            row.innerHTML=`<div class="form-grid"><div class="field"><label>Path<input class="input" data-route-path value="${esc(route.path)}"></label></div><div class="field"><label>Match<select class="input" data-route-match>${[['prefix','Prefix'],['exact','Exact path'],['regex','Regex'],['regex_i','Case-insensitive regex']].map(([key,label])=>`<option value="${key}" ${(route.match||'prefix')===key?'selected':''}>${label}</option>`).join('')}</select></label></div><div class="field"><label>Access rule<select class="input" data-route-access>${nginxAccessOptions(global,nginxSelectedAccess(route),'parent rule')}</select></label></div></div>
+              <details data-route-advanced ${nginxSelectedAccess(route)==='deny'&&!hasOverrides?'hidden':''}><summary>Override location settings</summary>${nginxCapabilities(routeFields,route,parent,prefix)}${nginxGroupedFields(routeFields.filter(([key])=>!nginxCommonKeys.includes(key)),route,parent,prefix,{'Authentication & security':rateControls})}</details>
+              <details data-route-nested ${children.length?'open':''} ${(route.match==='exact'||nginxSelectedAccess(route)==='deny'||depth>=7)&&!children.length?'hidden':''}><summary>Nested locations · ${children.length}</summary><div data-route-children></div><button type="button" class="btn small" data-add-child onclick="nginxAddNestedPath(this)" ${depth>=7?'disabled':''}>Add nested location</button></details>
+              <button type="button" class="btn small danger" onclick="const f=this.form;this.closest('[data-path-rule]').remove();nginxPathRulesChanged(f)">Remove rule</button>`;
+            row.querySelectorAll('[data-nginx-setting]').forEach(el=>el.dataset.locationSetting='');
+            row.querySelectorAll('[data-policy-group]').forEach(el=>el.removeAttribute('data-policy-group'));
+            container.appendChild(row);
+            row.nginxInitialFields=Object.fromEntries(routeFields.map(([key])=>[prefix+key,nginxFieldState(form,prefix+key)]));
+            render(row.querySelector('[data-route-children]'),children,{...parent,...route},depth+1);
+          });
+        }
+        render(rows,routes,inherited,0);if(!routes.length)rows.textContent='No location rules.';
+        rows.oninput=rows.onchange=()=>nginxPathRulesChanged(form);
+        const summary=form.querySelector('[data-location-summary]');if(summary)summary.textContent='Locations · '+routes.length+(routes.length===1?' rule':' rules');
+      }catch(error){rows.textContent='Cannot display location draft: '+error.message}
+    }
+    function nginxCollectPathRules(form,container=form.querySelector('[data-simple-routes]')){
+      return [...container.children].filter(row=>row.hasAttribute('data-path-rule')).map(row=>{
         const route={...row.nginxRoute,path:row.querySelector('[data-route-path]').value.trim()};
         const match=row.querySelector('[data-route-match]').value,policy=row.querySelector('[data-route-access]').value;
         if(match!==(route.match||'prefix'))route.match=match;
@@ -3202,19 +3224,38 @@
         const edited=row.nginxFields.filter(([key])=>nginxFieldState(form,row.nginxPrefix+key)!==row.nginxInitialFields[row.nginxPrefix+key]);
         for(const [key] of edited)delete route[key];
         Object.assign(route,nginxReadSettings(form,edited,row.nginxPrefix));
-        row.querySelector('[data-route-advanced]').hidden=policy==='deny';
+        const rate=row.querySelector('[data-route-rate]').checked;
+        row.querySelector('[data-route-rate-fields]').hidden=!rate;
+        if(rate){
+          const zone=row.querySelector('[data-route-zone]').value.trim(),burst=row.querySelector('[data-route-burst]').value;
+          route.rate_limit={zone};if(burst!=='')route.rate_limit.burst=Number(burst);
+        }else delete route.rate_limit;
+        const children=nginxCollectPathRules(form,row.querySelector('[data-route-children]'));
+        if(children.length||(policy!=='deny'&&Array.isArray(row.nginxRoute.children)))route.children=children;else delete route.children;
+        row.querySelector('[data-route-nested]').hidden=(match==='exact'||policy==='deny')&&!children.length;
+        row.querySelector('[data-route-nested] > summary').textContent='Nested locations · '+children.length;
+        row.querySelector('[data-route-advanced]').hidden=policy==='deny'&&!Object.keys(route).some(key=>!['path','match','access_policy'].includes(key));
         return route;
       });
     }
-    function nginxSetRoutes(form, routes) {
-      form.elements.routes.value=JSON.stringify(routes);
-      form.querySelector('[data-route-summary]').textContent=nginxRoutesSummary(form.elements.routes.value);
+    function nginxSetRoutes(form,routes){
+      const source=nginxRouteControl(form);source.value=JSON.stringify(routes);
+      form.querySelector('[data-route-summary]').textContent=nginxRoutesSummary(source.value,form.nginxRouteName==='default_routes');
       const summary=form.querySelector('[data-location-summary]');if(summary)summary.textContent='Locations · '+routes.length+(routes.length===1?' rule':' rules');
     }
-    function nginxPathRulesChanged(form) { nginxSetRoutes(form,nginxCollectPathRules(form)); nginxScheduleAccessPreview(form); }
-    function nginxAddPathRule(form) {
-      const routes=nginxRouteData(form); routes.push({path:'/path',match:'exact'});
-      nginxSetRoutes(form,routes); nginxRenderPathRules(form); nginxScheduleAccessPreview(form);
+    function nginxPathRulesChanged(form){nginxSetRoutes(form,nginxCollectPathRules(form));nginxPreviewRoutes(form)}
+    function nginxAddNestedPath(button){
+      const form=button.form,row=button.closest('[data-path-rule]'),parent=row.querySelector('[data-route-path]').value.trim().replace(/[/]+$/,'');
+      const indices=[];let current=row;
+      while(current){indices.unshift([...current.parentElement.children].filter(el=>el.hasAttribute('data-path-rule')).indexOf(current));current=current.parentElement.closest('[data-path-rule]')}
+      const routes=nginxCollectPathRules(form);let route;
+      let list=routes;for(const index of indices){route=list[index];list=route.children||[]}
+      const children=route.children||[],base=(parent||'')+'/path';let path=base,n=2;while(children.some(r=>r.path===path))path=base+(n++);
+      route.children=[...children,{path,match:'prefix'}];nginxSetRoutes(form,routes);nginxRenderPathRules(form);nginxPreviewRoutes(form);
+    }
+    function nginxAddPathRule(form){
+      const routes=nginxRouteData(form);let path='/path',n=2;while(routes.some(r=>r.path===path))path='/path'+n++;
+      routes.push({path,match:'exact'});nginxSetRoutes(form,routes);nginxRenderPathRules(form);nginxPreviewRoutes(form);
     }
     function nginxAddBlockedPath(form) {
       try {
@@ -3228,7 +3269,7 @@
           if (existing && nginxSelectedAccess(existing) !== policy) throw new Error(`An access rule already exists for ${addition.path}; edit it instead of adding a conflicting block.`);
           if (!existing) routes.push(addition);
         }
-        nginxSetRoutes(form,routes); nginxRenderPathRules(form); input.value=''; nginxScheduleAccessPreview(form);
+        nginxSetRoutes(form,routes); nginxRenderPathRules(form); input.value=''; nginxPreviewRoutes(form);
       } catch (error) { nginxSiteError(form,error.message); }
     }
     function nginxSiteSettings(form, original, fields) {
