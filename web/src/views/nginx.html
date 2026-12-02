@@ -12,10 +12,7 @@
           <div class="nginx-accordion-body">
             <div class="card-head">
               <h2>Manage sites</h2><label for="nginx-site-filter">Find a site <input class="input" id="nginx-site-filter" type="search" placeholder="Hostname or upstream" oninput="nginxFilterSites()"></label>
-              <div class="actions"><button class="btn primary"
-                  onclick="newNginxObject('domain')">+ Domain</button><button class="btn primary"
-                  onclick="newNginxObject('subdomain')">+ Subdomain</button><button class="btn primary"
-                  onclick="newNginxObject('subfolder')">+ Subfolder</button></div>
+              <div class="actions"><select class="input" id="nginx-new-kind" aria-label="Site type"><option value="subdomain">Subdomain</option><option value="subfolder">Subfolder</option><option value="domain">Domain</option></select><button class="btn primary" onclick="newNginxObject(document.getElementById('nginx-new-kind').value)">+ Add site</button></div>
             </div>
             <div class="table-wrap">
               <table class="table">

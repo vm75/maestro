@@ -279,7 +279,7 @@
               {/key}
               {#if previewBusy}<p role="status">Resolving effective access…</p>{/if}
               {#if previewError}<p class="form-error">{previewError}</p>{/if}
-              {#if preview}<details class="policy-note"><summary>Effective access</summary>
+              {#if preview}<details class="policy-note"><summary>Effective access · {preview.allowed_sources === null ? 'Public' : preview.allowed_sources.length ? preview.access_policy : 'Blocked'}</summary>
                 <p>Listener: {preview.listener_profile} · Access: {preview.access_policy}{preview.inherited_from ? ' · Parent: '+preview.inherited_from : ''}</p>
                 <p>{preview.inherited_from ? 'The parent domain restricts allowed sources and controls the listener; proxy settings and routes inherit global defaults.' : ''}</p>
                 <p>HTTPS: {preview.https.map(e=>e.address+':'+e.port).join(', ') || 'None'} · HTTP: {preview.http.map(e=>e.address+':'+e.port).join(', ') || 'None'}</p>

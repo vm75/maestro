@@ -1860,10 +1860,7 @@
           <div class="nginx-accordion-body">
             <div class="card-head">
               <h2>Manage sites</h2><label for="nginx-site-filter">Find a site <input class="input" id="nginx-site-filter" type="search" placeholder="Hostname or upstream" oninput="nginxFilterSites()"></label>
-              <div class="actions"><button class="btn primary"
-                  onclick="newNginxObject('domain')">+ Domain</button><button class="btn primary"
-                  onclick="newNginxObject('subdomain')">+ Subdomain</button><button class="btn primary"
-                  onclick="newNginxObject('subfolder')">+ Subfolder</button></div>
+              <div class="actions"><select class="input" id="nginx-new-kind" aria-label="Site type"><option value="subdomain">Subdomain</option><option value="subfolder">Subfolder</option><option value="domain">Domain</option></select><button class="btn primary" onclick="newNginxObject(document.getElementById('nginx-new-kind').value)">+ Add site</button></div>
             </div>
             <div class="table-wrap">
               <table class="table">
@@ -2587,18 +2584,25 @@
       window.open(`https://${host}${port && port !== 443 ? ':'+port : ''}${path}`,'_blank','noopener,noreferrer');
     }
     function nginxObjectRow(o) { const child = o.kind !== 'domain', kind = esc(o.kind), domain = esc(o.domain), name = esc(o.name); return `<tr class="${child ? 'nginx-child-row' : 'nginx-domain-row'}" data-nginx-search="${esc([o.domain,o.name,o.upstream,o.effective_access?.access_policy].filter(Boolean).join(' '))}"><td><strong>${esc(o.display_name || o.name)}</strong> <span class="tag">${kind}</span></td><td>${o.port ?? '<span class="muted">—</span>'}</td><td>${o.managed ? '<span class="tag">Managed</span>'+nginxRowAccess(o) : '<span class="muted">Custom configuration</span>'}</td><td>${nginxObjectStatus(o)}</td><td><div class="row-actions"><button class="btn small" onclick="editNginxObject('${kind}','${domain}','${name}')">Edit</button><button class="btn small" onclick="nginxObjectAction('${kind}','${domain}','${name}','${o.enabled ? 'disable' : 'enable'}')">${o.enabled ? 'Disable' : 'Enable'}</button><button class="btn small danger" onclick="deleteNginxObject('${kind}','${domain}','${name}')">Delete</button><button class="btn small action" title="Launch site" aria-label="Launch site" onclick="launchNginxSite('${kind}','${domain}','${name}')"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Open URL"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg></button></div></td></tr>` }
-    function nginxObjectRows(objects) { const sort = tableSorts.nginx, compare = (a, b) => sort.dir * compareTableValues(a, b, sort.key) || (a.kind || '').localeCompare(b.kind || '') || (a.display_name || a.name).localeCompare(b.display_name || b.name), domains = objects.filter(o => o.kind === 'domain').sort(compare), children = objects.filter(o => o.kind !== 'domain'), rows = []; domains.forEach(domain => { rows.push(domain); if (domain.enabled) rows.push(...children.filter(child => child.domain === domain.domain).sort(compare)) }); const knownDomains = new Set(domains.map(domain => domain.domain)); rows.push(...children.filter(child => !knownDomains.has(child.domain)).sort(compare)); return rows.map(nginxObjectRow).join('') }
+    function nginxObjectRows(objects) {
+      const query=document.getElementById('nginx-site-filter')?.value.trim().toLowerCase()||'';
+      const matches=o=>!query||[o.display_name,o.domain,o.name,o.kind,o.upstream,o.effective_access?.access_policy,o.enabled?'enabled':'disabled',o.state].filter(Boolean).join(' ').toLowerCase().includes(query);
+      const sort=tableSorts.nginx,compare=(a,b)=>sort.dir*compareTableValues(a,b,sort.key)||(a.kind||'').localeCompare(b.kind||'')||(a.display_name||a.name).localeCompare(b.display_name||b.name);
+      const domains=objects.filter(o=>o.kind==='domain').sort(compare),children=objects.filter(o=>o.kind!=='domain'),rows=[];
+      domains.forEach(domain=>{if(matches(domain))rows.push(domain);if(domain.enabled||query)rows.push(...children.filter(child=>child.domain===domain.domain&&matches(child)).sort(compare))});
+      const knownDomains=new Set(domains.map(domain=>domain.domain));
+      rows.push(...children.filter(child=>!knownDomains.has(child.domain)&&matches(child)).sort(compare));
+      return rows.length?rows.map(nginxObjectRow).join(''):emptyRow(5,query?'No matching nginx sites':'No nginx sites');
+    }
     function nginxSelectPage(page) {
       const view=document.getElementById('view-nginx');
       view.querySelectorAll('[data-nginx-page]').forEach(el=>el.hidden=el.dataset.nginxPage!==page);
       view.querySelectorAll('[data-nginx-tab]').forEach(el=>{const active=el.dataset.nginxTab===page;el.classList.toggle('primary',active);el.setAttribute('aria-pressed',String(active))});
     }
     function nginxFilterSites() {
-      const query=document.getElementById('nginx-site-filter').value.trim().toLowerCase();
-      const rows=document.querySelectorAll('#nginx-objects-body tr');
-      rows.forEach(row => {row.hidden=!!query && !(row.textContent+' '+(row.dataset.nginxSearch || '')).toLowerCase().includes(query)});
+      document.getElementById('nginx-objects-body').innerHTML=nginxObjectRows(state.nginxObjects||[]);
     }
-    async function loadNginxObjects() { try { state.nginxObjects = await api('/nginx/objects'); document.getElementById('nginx-objects-body').innerHTML = state.nginxObjects.length ? nginxObjectRows(state.nginxObjects) : emptyRow(5, 'No nginx sites'); updateSortHeaders('nginx'); nginxFilterSites() } catch (e) { toast(e.message, true) } }
+    async function loadNginxObjects() { try { state.nginxObjects = await api('/nginx/objects'); nginxFilterSites(); updateSortHeaders('nginx') } catch (e) { toast(e.message, true) } }
     async function loadNginxStatus() { try { const s = await api('/nginx/status'); document.getElementById('nginx-status').innerHTML = `${status(s.running)} <span title="Config: ${esc(s.config_path)} · Root: ${esc(s.root_dir)}">Config <code>${esc(s.config_path)}</code></span>` } catch (e) { document.getElementById('nginx-status').textContent = e.message } }
     function openNginxReference() { document.getElementById('nginx-reference-modal').showModal() }
     const nginxPolicyFields = [
@@ -3131,10 +3135,10 @@
       return `<div data-nginx-ingress><div class="form-grid">${nginxAccessControl(global,settings)}${kind === 'domain' ? `<div class="field"><label>Root application<select class="input" name="disable_root"><option value="" ${settings.disable_root === undefined ? 'selected' : ''}>Use configured default</option><option value="false" ${settings.disable_root === false ? 'selected' : ''}>Serve upstream at root</option><option value="true" ${settings.disable_root === true ? 'selected' : ''}>Subfolder container only</option></select></label></div>` : ''}</div>
       ${nginxCapabilities(policyFields,settings,global.site_defaults)}
       <p class="hint" data-nginx-container-help hidden>This domain is a subfolder container. Configure locations on each application.</p>
-      <div data-nginx-path-controls><details ${(settings.routes ?? global.site_defaults.routes)?.length ? 'open' : ''}><summary>Locations · access and proxy overrides</summary><div data-simple-routes></div>
+      <div data-nginx-path-controls><details ${(settings.routes ?? global.site_defaults.routes)?.length ? 'open' : ''}><summary data-location-summary>Locations · ${(settings.routes ?? global.site_defaults.routes ?? []).length} rules</summary><div data-simple-routes></div>
       <div class="form-grid"><div class="field"><label for="nginx-block-path">Path</label><input class="input" id="nginx-block-path" data-block-path placeholder="/admin"></div><div class="field"><label for="nginx-quick-access">Access rule</label><select class="input" id="nginx-quick-access" data-quick-access>${nginxAccessOptions(global,'deny','parent rule')}</select></div></div>
       <label><input type="checkbox" data-block-subpaths checked> Include subpaths</label><button type="button" class="btn small" onclick="nginxAddBlockedPath(this.form)">Add location</button><button type="button" class="btn small" onclick="nginxAddPathRule(this.form)">Add advanced match</button><p class="hint">A child rule cannot remove a parent restriction. Advanced route policies preserve nested routes and supplemental limits.</p>${nginxRoutesField(settings)}</details></div>
-      <details><summary>Effective access</summary><div class="notice" data-effective-access aria-live="polite">Resolving effective access…</div></details></div>`;
+      <details><summary data-effective-summary>Effective access · resolving…</summary><div class="notice" data-effective-access aria-live="polite">Resolving effective access…</div></details></div>`;
     }
     function nginxRouteData(form) {
       const value = form.elements.routes.value.trim();
@@ -3178,6 +3182,7 @@
     function nginxSetRoutes(form, routes) {
       form.elements.routes.value=JSON.stringify(routes);
       form.querySelector('[data-route-summary]').textContent=nginxRoutesSummary(form.elements.routes.value);
+      const summary=form.querySelector('[data-location-summary]');if(summary)summary.textContent='Locations · '+routes.length+(routes.length===1?' rule':' rules');
     }
     function nginxPathRulesChanged(form) { nginxSetRoutes(form,nginxCollectPathRules(form)); nginxScheduleAccessPreview(form); }
     function nginxAddPathRule(form) {
@@ -3234,11 +3239,12 @@
           if (!form.isConnected || sequence !== form.nginxPreviewSequence) return;
           const sources=effective.allowed_sources === null ? 'Any source' : effective.allowed_sources.length ? effective.allowed_sources.join(', ') : 'No matching sources; requests will be blocked';
           const bindings=effective.https.map(e => `${e.address}:${e.port}`).join(', '), inherited=effective.inherited_from ? ` · limited by domain ${effective.inherited_from}` : '';
+          form.querySelector('[data-effective-summary]').textContent='Effective access · '+(effective.allowed_sources===null?'Public':effective.allowed_sources.length?effective.access_policy:'Blocked');
           output.innerHTML=`<strong>Effective access</strong><div>${esc(effective.listener_profile)} · HTTPS ${esc(bindings)}</div><div>${esc(sources + inherited)}</div><div>${effective.http.length ? 'Normal HTTP redirects configured' : 'No normal HTTP redirects'}</div>${(form.nginxProxyActive === false ? [] : effective.routes).filter(route => route.allowed_sources?.length === 0).map(route => `<div>Blocked: ${esc(route.path)}</div>`).join('')}`;
           const parent=state.nginxObjects.find(o => o.kind === 'domain' && o.domain === domain);
           if (form.nginxKind !== 'domain' && parent && !parent.enabled) output.insertAdjacentHTML('beforeend','<div>Containing domain is disabled.</div>');
           const label=form.querySelector('[data-listener-inherited]'); if(label) label.textContent=`${effective.listener_profile} · ${bindings}`;
-        } catch(error) { if (sequence === form.nginxPreviewSequence && form.isConnected) { output.textContent=`Effective access unavailable: ${error.message}`; } }
+        } catch(error) { if (sequence === form.nginxPreviewSequence && form.isConnected) { output.textContent=`Effective access unavailable: ${error.message}`; form.querySelector('[data-effective-summary]').textContent='Effective access · unavailable'; } }
       },180);
     }
     async function nginxManageFromSite() {
