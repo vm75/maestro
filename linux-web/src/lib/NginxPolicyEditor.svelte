@@ -1,5 +1,6 @@
 <script lang="ts">
   import NginxFields from './NginxFields.svelte'
+  import NginxLocations from './NginxLocations.svelte'
   import {accessNames,listenerNames,accessValue,setAccess,setField,policyFields,proxyActive,visiblePolicyFields,commonPolicyKeys,policyGroups,type GlobalSettings,type Settings} from './nginx-config'
   let { value = $bindable({}), global, kind = 'domain', defaults = false, disabled = false }:
     {value: Settings; global: GlobalSettings; kind?: string; defaults?: boolean; disabled?: boolean} = $props()
@@ -7,47 +8,20 @@
   const proxy = $derived(defaults || proxyActive(kind,value,inherited))
   const fields = $derived((defaults ? policyFields : visiblePolicyFields(kind,value,inherited)).map(f => f.key === 'limit_policy' ? {...f, options:['default',...Object.keys(global.limit_policies)]} : f))
   const commonFields = $derived(fields.filter(f => commonPolicyKeys.includes(f.key)))
-  let includeSubpaths = $state(true)
-  let routeDraft = $state<Settings>({})
-  const routeInherited = $derived({...inherited,...value})
-  const routeFields = $derived(policyFields.filter(f => !f.domainOnly && f.key !== 'enable_restricted_sessions').map(f => f.key === 'limit_policy' ? {...f, options:['default',...Object.keys(global.limit_policies)]} : f))
   let routeText = $state('')
   let routeError = $state('')
   let rawOpen = $state(false)
   let raw = $state('')
   let rawError = $state('')
-  let path = $state('')
-  let match = $state('exact')
-  let access = $state('deny')
-  let editingRoute = $state<number | null>(null)
-  function editRoute(route: Settings, i: number) {
-    editingRoute = i; routeDraft = {...route}; path = String(route.path ?? ''); match = String(route.match ?? 'prefix'); access = String(route.access_policy ?? (route.enable_lanonly === undefined ? '' : route.enable_lanonly ? 'legacy' : 'public'))
-  }
-  function resetRoute() { editingRoute = null; routeDraft = {}; path = ''; match = 'exact'; access = 'deny'; includeSubpaths = true }
   const routes = $derived(Array.isArray(value.routes) ? value.routes as Settings[] : [])
   const displayedRoutes = $derived(value.routes === undefined && Array.isArray(inherited.routes) ? inherited.routes as Settings[] : routes)
-  function setRoutes(next: Settings[] | undefined) { value = setField(value,'routes',next); routeText = next === undefined ? '' : JSON.stringify(next,null,2); routeError = ''; resetRoute() }
+  function setRoutes(next: Settings[] | undefined) { value = setField(value,'routes',next); routeText = next === undefined ? '' : JSON.stringify(next,null,2); routeError = '' }
   function editRoutes() {
     try {
       const parsed: unknown = JSON.parse(routeText)
       if (!Array.isArray(parsed) || parsed.some(r => !r || typeof r !== 'object' || Array.isArray(r))) throw new Error('Routes must be an array of objects')
       setRoutes(parsed as Settings[])
     } catch(e) { routeError = String(e) }
-  }
-  function addRoute() {
-    if (!path.trim() || (!['regex','regex_i'].includes(match) && !path.startsWith('/'))) { routeError = 'Enter a location path starting with /, or a regular expression.'; return }
-    // On first override preserve inherited routes, rather than silently drop them.
-    const current = value.routes === undefined && Array.isArray(inherited.routes) ? inherited.routes as Settings[] : routes
-    const original = routeDraft
-    if (access === 'deny' && Object.keys(original).some(key => !['path','match','access_policy','enable_lanonly'].includes(key))) {
-      routeError = 'Deny routes cannot contain advanced options. Remove them in Advanced route policies before choosing deny.'; return
-    }
-    const next = {...original,path,match}
-    const normalized = setAccess(next,access)
-    const additions = editingRoute === null && includeSubpaths && match === 'exact' && path.replace(/\/+$/,'') !== '' ? [{...normalized,path:path.replace(/\/+$/,'')},{...normalized,path:path.replace(/\/+$/,'')+'/',match:'prefix'}] : [normalized]
-    const remaining = current.filter((_,i) => i !== editingRoute)
-    if (additions.some(addition => remaining.some(route => route.path === addition.path && (route.match || 'prefix') === addition.match))) {routeError='A matching location already exists; edit it instead.';return}
-    setRoutes(editingRoute === null ? [...current,...additions] : current.map((route,i) => i === editingRoute ? normalized : route))
   }
   function openRaw() { raw = JSON.stringify(value,null,2); rawError = ''; rawOpen = true }
   function applyRaw() {
@@ -79,32 +53,11 @@
 {#if proxy}<details>
   <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + (displayedRoutes.length === 1 ? ' rule' : ' rules') : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
-  {#each displayedRoutes as route,i}
-    <div class="route-row"><code>{String(route.path ?? '')}</code> · {String(route.match ?? 'prefix')} · {accessValue(route) || 'inherit'}
-      <button type="button" disabled={disabled} onclick={() => editRoute(route,i)}>Edit</button>
-      <button type="button" disabled={disabled} onclick={() => setRoutes(displayedRoutes.filter((_,j) => j !== i))}>Remove</button>
-    </div>
-  {/each}
-  
-  <div class="policy-grid">
-    <label>Path <input bind:value={path} placeholder="/admin" disabled={disabled}/></label>
-    <label>Match <select bind:value={match} disabled={disabled}><option value="prefix">Prefix (includes subpaths)</option><option value="exact">Exact</option><option value="regex">Regex</option><option value="regex_i">Case-insensitive regex</option></select></label>
-    <label>Location access rule <select bind:value={access} disabled={disabled}><option value="">Inherit parent access</option>{#each accessNames(global) as name}<option value={name}>{name}</option>{/each}</select></label>
-  </div>
-  {#if editingRoute === null && match === 'exact'}<label class="route-row"><input type="checkbox" bind:checked={includeSubpaths} {disabled}/> Include subpaths</label>{/if}
-  {#if access !== 'deny'}<details><summary>Override location settings</summary>
-    {#each policyGroups as [title,keys]}
-      {@const members=routeFields.filter(f => keys.includes(f.key))}
-      {#if members.length}<details><summary>{title}</summary><NginxFields fields={members} bind:value={routeDraft} inherited={routeInherited} {disabled}/></details>{/if}
-    {/each}
-    <details><summary>Proxy capabilities</summary><NginxFields fields={routeFields.filter(f => commonPolicyKeys.includes(f.key))} bind:value={routeDraft} inherited={routeInherited} {disabled}/></details>
-  </details>{/if}
-  <button type="button" disabled={disabled} onclick={addRoute}>{editingRoute === null ? 'Add path rule' : 'Update path rule'}</button>
-  {#if editingRoute !== null}<button type="button" disabled={disabled} onclick={resetRoute}>Cancel path edit</button>{/if}
+  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} {disabled} onChange={setRoutes}/>
   <button type="button" disabled={disabled} onclick={() => setRoutes(undefined)}>Inherit routes</button>
   <button type="button" disabled={disabled} onclick={() => setRoutes([])}>Clear all routes</button>
   <details ontoggle={e => { if (e.currentTarget.open) routeText=JSON.stringify(value.routes ?? inherited.routes ?? [],null,2) }}>
-    <summary>Advanced route policies (nested routes, per-route proxy and rate options)</summary>
+    <summary>Expert route JSON (optional)</summary>
     <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled}></textarea>
     <button type="button" disabled={disabled} onclick={editRoutes}>Apply route JSON to draft</button>
   </details>
@@ -145,5 +98,4 @@
   .policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
   details{margin:12px 0}
   textarea{width:100%;font-family:monospace}
-  .route-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
 </style>
