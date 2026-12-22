@@ -8,7 +8,7 @@ import tomllib
 import unittest
 
 BACKENDS = {"router", "linux_native"}
-SUITES = BACKENDS | {"router_ui", "linux_ui", "packaging", "lab", "linux_dev", "rust_format", "version"}
+SUITES = BACKENDS | {"router_ui", "linux_ui", "packaging", "lab", "linux_dev", "rust_format", "version", "nginx", "podman"}
 ALL = SUITES | {"lint"}
 WORKFLOWS = {name.replace("_", "-") + ".yml": {name} for name in SUITES}
 WORKFLOWS.update({"ci.yml": SUITES, "lint.yml": set(), "auto-release.yml": {"version"},
@@ -32,7 +32,7 @@ ROUTER_SCRIPTS = {
 LINUX_SCRIPTS = {
     "scripts/install-linux.sh", "scripts/setup-linux.sh", "scripts/linux-init.py",
     "scripts/linux-helper.sh", "scripts/linux-dev.sh", "scripts/test-linux.sh",
-    "scripts/test-linux-integration.sh", "scripts/test-podman-offline.sh",
+    "scripts/test-linux-integration.sh",
 }
 
 
@@ -87,21 +87,32 @@ def select(paths, version_only=False):
         elif path in CARGO:
             selected.add("version")
             if not version_only:
-                selected |= BACKENDS | {"rust_format", "packaging", "lab"}
+                selected |= BACKENDS | {"rust_format", "packaging", "lab", "podman"}
         elif path == "build.rs":
             selected |= BACKENDS | {"rust_format"}
+        elif path == "scripts/test-podman-offline.sh":
+            selected.add("podman")
         elif path in LINUX_FILES or path.startswith(LINUX_PREFIXES):
             selected |= {"linux_native", "rust_format"}
+            if path.startswith(("src/core/declarative/quadlet", "src/core/declarative/native_inventory",
+                                "src/core/declarative/container_health")):
+                selected.add("podman")
         elif path.startswith("src/") or (path.startswith("tests/") and path.endswith(".rs")):
             # Router modules also compile in Linux unless explicitly feature-gated.
             selected |= BACKENDS | {"rust_format"}
+            if path.startswith(("src/api/nginx", "src/nginx_", "src/modules/nginx")) or path in {
+                "src/platforms/asus_ui.rs", "src/api/mod.rs",
+            }:
+                selected.add("router_ui")
         elif path.startswith("web/") or path in {"scripts/build-web-ui.py", "scripts/test-web-ui.mjs",
                                                 "scripts/test-nginx-ui.mjs"}:
             selected.add("router_ui")
         elif path.startswith("linux-web/") or path == "scripts/test-linux-ui.mjs":
             selected |= {"linux_ui", "linux_native"}
+        elif path.startswith("config/nginx/tests/"):
+            selected.add("nginx")
         elif path.startswith("config/nginx/") or path == "scripts/render-nginx-config.py":
-            selected |= BACKENDS
+            selected |= BACKENDS | {"nginx", "router_ui"}
         elif path.startswith("config/"):
             selected |= BACKENDS | {"packaging", "lab"}
         elif path.startswith("test-fixtures/"):
@@ -114,7 +125,11 @@ def select(paths, version_only=False):
                 selected.add("lab")
         elif path in LINUX_SCRIPTS or path in {"requirements.txt", "tests/test_linux_dev.py"}:
             selected |= {"linux_dev", "linux_native"}
-        elif path in {"scripts/auto-release.py", "scripts/tests/test_auto_release.py"}:
+            if path == "requirements.txt":
+                selected.add("nginx")
+        elif path in {"scripts/auto-release.py", "scripts/tests/test_auto_release.py",
+                      "scripts/verify-release-pr.py", "scripts/check-release-version.py",
+                      "scripts/tests/test_release_validation.py"}:
             selected.add("version")
         else:
             selected |= ALL
@@ -127,7 +142,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_version_only_and_dependency_change(self):
         self.assertEqual(select(CARGO, True), {"version"})
-        self.assertEqual(select(CARGO), BACKENDS | {"version", "rust_format", "packaging", "lab"})
+        self.assertEqual(select(CARGO), BACKENDS | {"version", "rust_format", "packaging", "lab", "podman"})
         manifest = {"package": {"name": "maestro", "version": "1.0.0"}, "dependencies": {"tokio": "1"}}
         other = copy.deepcopy(manifest)
         other["package"]["version"] = "1.0.1"
@@ -149,7 +164,13 @@ class ScopeTests(unittest.TestCase):
             ("lab/aarch64/init.sh", {"lab"}),
             ("src/core/declarative/apply.rs", {"linux_native", "rust_format"}),
             ("src/main.rs", BACKENDS | {"rust_format"}),
-            ("config/nginx/settings/sites.yaml", BACKENDS),
+            ("config/nginx/settings/sites.yaml", BACKENDS | {"nginx", "router_ui"}),
+            ("config/nginx/tests/test_policies.py", {"nginx"}),
+            ("scripts/test-podman-offline.sh", {"podman"}),
+            ("src/core/declarative/quadlet/runtime.rs", {"linux_native", "rust_format", "podman"}),
+            ("scripts/test-nginx-ui.mjs", {"router_ui"}),
+            ("src/api/nginx.rs", BACKENDS | {"rust_format", "router_ui"}),
+            ("scripts/verify-release-pr.py", {"version"}),
             ("scripts/auto-release.py", {"version"}),
         ]:
             with self.subTest(path=path):

@@ -1,0 +1,29 @@
+name: Rootless Podman integration
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@f0deed1e0edfc6a9be95417288c0e1099b1eeec3 # v2.7.7
+      - name: Prepare rootless Podman on isolated GitHub-hosted runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns
+          # Ubuntu 24.04 restricts unprivileged namespaces; this setting is
+          # changed only inside the disposable CI VM, never on a real host.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          grep -q "^${USER}:" /etc/subuid || sudo usermod --add-subuids 100000-165535 "$USER"
+          grep -q "^${USER}:" /etc/subgid || sudo usermod --add-subgids 100000-165535 "$USER"
+      - name: Exercise isolated offline rootless Podman lifecycle and metadata ownership
+        run: bash scripts/test-podman-offline.sh

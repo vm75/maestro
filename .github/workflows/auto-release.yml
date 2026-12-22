@@ -4,6 +4,8 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 jobs:
   tag:
     name: Tag new stable version
@@ -26,6 +28,13 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: python3 scripts/auto-release.py plan
+
+      - name: Verify merged PR passed required validation
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: python3 scripts/verify-release-pr.py
 
       - name: Check release App configuration
         if: steps.plan.outputs.needed == 'true'

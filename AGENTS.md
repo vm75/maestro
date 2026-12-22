@@ -84,7 +84,8 @@ firmware. Legacy MIPS support is not promised.
 PRs targeting main automatically run component-scoped, read-only CI. The
 `PR validation` job aggregates the selected checks; a manual dispatch runs all
 suites. Main pushes run only automatic release tagging, using the GitHub App
-credentials and matching Cargo manifest/lockfile version. Version tags trigger
+credentials, matching Cargo manifest/lockfile version and verified PR validation.
+Version changes must increase SemVer without reusing a tag. Version tags trigger
 AArch64 cross-compilation, package validation and publication, without repeating
 PR regression suites. Manual tags remain supported.
 Do not commit `dist/` output or retag published versions; never deploy to

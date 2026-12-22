@@ -16,8 +16,9 @@ all suites. Pushes to feature branches do not automatically run CI.
 ## Automatic release tags
 
 After a merge to main, a lightweight separate workflow checks the Cargo version
-and lockfile. A new stable version greater than existing stable tags gets an
-annotated tag; existing tags are left untouched. Prereleases and versions with
+and lockfile. PR version checks reject regressions and reused tags. Before
+creating a new stable tag, the workflow verifies the exact merged commit,
+base and successful PR validation. Existing tags are left untouched. Prereleases and versions with
 build metadata require manual tags. Main does not rerun PR regression suites.
 
 The tagging job uses a short-lived GitHub App installation token scoped to this
@@ -46,7 +47,7 @@ is needed; PR checks are independent of tagging.
 ## Release publication
 
 Pushing a version tag starts a separate release: version and ancestry
-validation, AArch64 musl cross-compilation, tarball/IPK packaging, checksum verification, and GitHub
+validation, verified PR validation, AArch64 musl cross-compilation, tarball/IPK packaging, checksum verification, and GitHub
 Release publication. Tags must match Cargo's version and point to commits
 already merged into `main`. A prerelease tag publishes a GitHub prerelease.
 IPKs are published only for strict stable `vMAJOR.MINOR.PATCH` tags; prerelease

@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      actions: read
+      pull-requests: read
 
     steps:
       - name: Check out tagged commit
@@ -61,6 +63,11 @@ jobs:
             echo "Release tags must reference a commit already merged into main." >&2
             exit 1
           fi
+
+      - name: Verify tagged commit passed required PR validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify-release-pr.py
 
       - name: Install cross compiler
         run: |
