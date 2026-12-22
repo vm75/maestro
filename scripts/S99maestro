@@ -16,10 +16,24 @@ fi
 if [ "${1:-}" = "reconcile" ]; then
     PID="$(pidof "$PROCS" 2>/dev/null || true)"
     [ -n "$PID" ] || exit 1
+    # pidof can find the daemonizing parent or an initializing child before
+    # Tokio installs its handler. SIGUSR1 would terminate either process.
+    # Only signal processes that catch SIGUSR1 (signal 10, bit 9 on ARM/AArch64).
+    # Return failure until at least one process accepts the signal so that
+    # firewall-start's existing retry loop can deliver it without a fixed delay.
+    status=1
     for process_id in $PID; do
-        kill -USR1 "$process_id"
+        while read -r field mask rest; do
+            [ "$field" = "SigCgt:" ] || continue
+            case "$mask" in
+                *[2367aAbBeEfF]??)
+                    kill -USR1 "$process_id" && status=0
+                    ;;
+            esac
+            break
+        done 2>/dev/null < "/proc/$process_id/status"
     done
-    exit 0
+    exit "$status"
 fi
 
 . /opt/etc/init.d/rc.func
