@@ -49,6 +49,10 @@ ConditionUser=$account
 Type=exec
 WorkingDirectory=$home
 Environment=HOME=$home
+Environment=XDG_RUNTIME_DIR=/run/user/$uid
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+# Match the installer configuration check and previous system service defaults.
+UnsetEnvironment=XDG_CONFIG_HOME XDG_STATE_HOME
 ExecStart=/usr/local/bin/maestro --config $config --linux-mode serve
 Restart=on-failure
 RestartSec=5s
@@ -316,7 +320,7 @@ fi
 
 # Both minimal and guided installations require a running user manager.
 prepare_user_manager || {
-  echo "Cannot reach workload user systemd manager; ensure systemd/logind and the user D-Bus session are available." >&2
+  echo "Cannot reach workload user systemd manager; ensure systemd/logind and the user D-Bus session are available (dbus-user-session on Debian/Ubuntu)." >&2
   exit 1
 }
 if [[ "$manager" != none ]]; then

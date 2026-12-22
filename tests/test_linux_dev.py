@@ -415,6 +415,8 @@ install_maestro_service
                 unit = (root / "units/maestro.service").read_text()
                 self.assertIn("ConditionUser=workload\n", unit)
                 self.assertIn("WantedBy=default.target\n", unit)
+                self.assertIn("Environment=XDG_RUNTIME_DIR=/run/user/1234\n", unit)
+                self.assertIn("Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1234/bus\n", unit)
                 self.assertNotIn("\nUser=", unit)
                 self.assertNotIn("\nGroup=", unit)
                 self.assertIn("user enable maestro.service", log)
