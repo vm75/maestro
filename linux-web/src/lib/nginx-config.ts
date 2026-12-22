@@ -159,3 +159,8 @@ export function settingValue(field: Field, raw: string): unknown {
   if (field.type === 'number' || (field.type === 'worker' && raw !== 'auto')) return raw.trim() ? Number(raw) : undefined
   return raw
 }
+
+// Presentation groups only: settings remain the same API keys.
+export const commonPolicyKeys = ["enable_longlived","enable_large_upload","enable_streaming","cache_policy"]
+export const policyGroups: [string,string[]][] = [["Connections & transport",["proxy_transport","proxy_connect_timeout","proxy_session_timeout"]],["Uploads & streaming",["client_max_body_size","large_upload_max_body_size","client_upload_timeout","enable_byte_ranges"]],["Caching",["hide_etag"]],["Authentication & security",["limit_policy","backend_auth","x_frame_options","enable_restricted_sessions"]],["Headers & routing",["forwarded_for","clear_origin","disable_proxy_redirect","spa_fallback","rewrite_to","cors_origin"]],["Logging",["access_log"]],["Domain applications",["enable_subfolders","disable_root"]]]
+export const sharedGroups: [string,string[]][] = [["DNS resolution",["resolver_addr","resolver_validity"]],["Workers & resources",["worker_processes","worker_connections","nginx_daemon","nginx_user"]],["Directories & runtime",["var_dir","acme_challenge_dir","temp_dir"]],["Global caching defaults",["pwa_shell_cache_control","pwa_asset_cache_control"]]]
