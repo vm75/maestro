@@ -5,7 +5,7 @@
   import type { SharedDiscovery } from '../lib/shared'
   import NginxGlobalEditor from '../lib/NginxGlobalEditor.svelte'
   import NginxPolicyEditor from '../lib/NginxPolicyEditor.svelte'
-  import {normalizeGlobal,clone,type GlobalSettings,type Settings,proxyActive, type EffectiveAccess,type Usage} from '../lib/nginx-config'
+  import {normalizeGlobal,clone,type GlobalSettings,type Settings,proxyActive, effectiveAccessLabel, type EffectiveAccess,type Usage} from '../lib/nginx-config'
 
   let { discovery, allowWrites, initialSection = 'nginx' }: { discovery: SharedDiscovery; allowWrites: boolean; initialSection?: 'nginx'|'certificates' } = $props()
   const hasNginx = $derived(discovery.modules.some(m => m.id === 'nginx' && m.availability === 'ready'))
@@ -148,7 +148,7 @@
     finally { busy = false }
   }
   async function editSite(site: Site) {
-    if (busy || (pendingLocations && !confirm('Discard pending location edits and open another site?'))) return
+    if (busy || (pendingLocations && !confirm('Discard pending location or settings JSON edits and open another site?'))) return
     actionError = ''; busy = true
     try {
       const detail = await request<{settings: Settings | null; content: string; upstream?: string; server_names: string[]}>('/api/shared/' + objectPath(site))
@@ -161,7 +161,7 @@
   }
   function resetSite() { pendingLocations=false; editorGeneration++; editingSite = null; siteKind='subdomain'; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
   async function saveSite() {
-    if(pendingLocations){actionError='Apply or cancel pending location edits before saving the site.';return}
+    if(pendingLocations){actionError='Apply or cancel pending location edits or settings JSON before saving the site.';return}
     try {
       const body = { ...(customSite ? {content: siteContent} : {settings: siteSettings}), upstream: siteUpstream.trim(), server_names: siteKind === 'subfolder' ? [] : siteServerNames.trim().split(/\s+/).filter(Boolean) }
       const saved = editingSite ? await mutate(objectPath(editingSite), 'PUT', body) :
@@ -282,7 +282,7 @@
               {/key}
               {#if previewBusy}<p role="status">Resolving effective access…</p>{/if}
               {#if previewError}<p class="form-error">{previewError}</p>{/if}
-              {#if preview}<details class="policy-note"><summary>Effective access · {preview.allowed_sources === null ? 'Public' : preview.allowed_sources.length ? preview.access_policy : 'Blocked'}</summary>
+              {#if preview}<details class="policy-note"><summary>Effective access · {effectiveAccessLabel(preview.allowed_sources)}</summary>
                 <p>Listener: {preview.listener_profile} · Access: {preview.access_policy}{preview.inherited_from ? ' · Parent: '+preview.inherited_from : ''}</p>
                 <p>{preview.inherited_from ? 'The parent domain restricts allowed sources and controls the listener; proxy settings and routes inherit global defaults.' : ''}</p>
                 <p>HTTPS: {preview.https.map(e=>e.address+':'+e.port).join(', ') || 'None'} · HTTP: {preview.http.map(e=>e.address+':'+e.port).join(', ') || 'None'}</p>
@@ -292,7 +292,7 @@
             {:else}<p class="form-error">Load global settings before editing managed sites.</p>{/if}
             {#if !editingSite}<label><input type="checkbox" bind:checked={siteEnabled}/> Enable after creating</label>{/if}
             {#if allowWrites}<button type="submit" disabled={busy || (!customSite && !settings)}>Save site</button>{/if}</fieldset>
-            <button type="button" onclick={()=>{if(!pendingLocations||confirm('Discard pending location edits?')){resetSite();siteEditorOpen=false}}} disabled={busy}>Close editor</button>
+            <button type="button" onclick={()=>{if(!pendingLocations||confirm('Discard pending location or settings JSON edits?')){resetSite();siteEditorOpen=false}}} disabled={busy}>Close editor</button>
           </form>
         </details>
       {/if}

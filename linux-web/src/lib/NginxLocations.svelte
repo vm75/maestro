@@ -1,7 +1,7 @@
 <script lang="ts">
   import NginxFields from './NginxFields.svelte'
   import NestedLocations from './NginxLocations.svelte'
-  import {accessNames,accessValue,setAccess,setField,clone,policyFields,policyGroups,commonPolicyKeys,type GlobalSettings,type Settings} from './nginx-config'
+  import {accessNames,accessValue,setAccess,setField,clone,mergePolicy,locationInheritance,policyFields,policyGroups,commonPolicyKeys,type GlobalSettings,type Settings} from './nginx-config'
   let { routes, inherited, global, disabled = false, depth = 0, onChange, pending: hasPending = $bindable(false) }:
     {routes: Settings[]; inherited: Settings; global: GlobalSettings; disabled?: boolean; depth?: number; onChange: (routes: Settings[]) => void; pending?: boolean} = $props()
   const fields = $derived(policyFields.filter(f=>!f.domainOnly).map(f=>f.key==='limit_policy'?{...f,options:['default',...Object.keys(global.limit_policies)]}:f))
@@ -16,6 +16,7 @@
   let childGeneration = $state(0)
   const pending = $derived(editing!==null || !!path.trim() || Object.keys(draft).length>0 || childPending)
   const children = $derived(Array.isArray(draft.children) ? draft.children as Settings[] : [])
+  const inheritedFields = $derived(locationInheritance(inherited,draft))
   const rate = $derived(draft.rate_limit as {zone?:string;burst?:number}|undefined)
   $effect(()=>{hasPending=pending})
   function reset(){editing=null;draft={};path='';match='exact';access='deny';includeSubpaths=true;error='';childPending=false;childGeneration++}
@@ -64,12 +65,12 @@
 {#if editing===null&&match==='exact'}<label class="route-row"><input type="checkbox" bind:checked={includeSubpaths} {disabled}/> Include subpaths</label>{/if}
 {#if access!=='deny' || childPending || Object.keys(draft).some(k=>!['path','match','access_policy','enable_lanonly'].includes(k))}
   <details><summary>Override location settings</summary>
-    <details><summary>Proxy capabilities</summary><NginxFields fields={fields.filter(f=>commonPolicyKeys.includes(f.key))} bind:value={draft} {inherited} {disabled}/></details>
+    <details><summary>Proxy capabilities</summary><NginxFields fields={fields.filter(f=>commonPolicyKeys.includes(f.key))} bind:value={draft} inherited={inheritedFields} {disabled}/></details>
     {#each policyGroups as [title,keys]}
       {@const members=fields.filter(f=>keys.includes(f.key))}
       {#if members.length}
         <details><summary>{title}</summary>
-          <NginxFields fields={members} bind:value={draft} {inherited} {disabled}/>
+          <NginxFields fields={members} bind:value={draft} inherited={inheritedFields} {disabled}/>
           {#if title==='Authentication & security'}
             <label class="route-row"><input type="checkbox" checked={rate!==undefined} {disabled} onchange={e=>draft=setField(draft,'rate_limit',e.currentTarget.checked?{zone:''}:undefined)}/> Supplemental location rate limit</label>
             {#if rate}<div class="policy-grid"><label>Rate limit zone<input value={rate.zone??''} {disabled} oninput={e=>setRate('zone',e.currentTarget.value)} placeholder="wplogin"/></label><label>Burst (optional)<input type="number" min="0" max="100000" value={rate.burst??''} {disabled} oninput={e=>setRate('burst',e.currentTarget.value)}/></label></div>{/if}
@@ -81,7 +82,7 @@
   {#if depth<7 && (match!=='exact'||children.length||childPending)}
     <details><summary>Nested locations · {children.length}</summary>
       <p class="muted">Paths are relative to the application mount, not the parent path. Child access cannot widen parent restrictions. Apply the parent rule to keep nested edits.</p>
-      {#key childGeneration}<NestedLocations routes={children} inherited={{...inherited,...draft}} {global} {disabled} depth={depth+1} bind:pending={childPending} onChange={next=>draft=setField(draft,'children',next.length?next:undefined)}/>{/key}
+      {#key childGeneration}<NestedLocations routes={children} inherited={mergePolicy(inheritedFields,setAccess(draft,access))} {global} {disabled} depth={depth+1} bind:pending={childPending} onChange={next=>draft=setField(draft,'children',next.length?next:undefined)}/>{/key}
     </details>
   {/if}
 {/if}

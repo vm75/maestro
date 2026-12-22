@@ -154,6 +154,19 @@ export function setAccess(settings: Settings, value: string): Settings {
   const next = setField(settings,'enable_lanonly',undefined)
   return setField(next,'access_policy',value || undefined)
 }
+// Match settings/location.jinja: rewrite is local and SSE defaults to 300s.
+export function mergePolicy(parent: Settings, overrides: Settings): Settings {
+  const next={...parent,...overrides}
+  if('access_policy' in overrides)delete next.enable_lanonly
+  if('enable_lanonly' in overrides)delete next.access_policy
+  return next
+}
+export function locationInheritance(parent: Settings, route: Settings): Settings {
+  return {...parent,rewrite_to:'',...((route.proxy_transport??parent.proxy_transport)==='sse'?{proxy_connect_timeout:'300s',proxy_session_timeout:'300s'}:{})}
+}
+export function effectiveAccessLabel(sources: string[] | null): string {
+  return sources===null?'Public':sources.length?'Restricted':'Blocked'
+}
 export function settingValue(field: Field, raw: string): unknown {
   if (field.type === 'bool') return raw === 'true'
   if (field.type === 'number' || (field.type === 'worker' && raw !== 'auto')) return raw.trim() ? Number(raw) : undefined

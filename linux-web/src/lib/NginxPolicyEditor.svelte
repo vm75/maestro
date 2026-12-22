@@ -1,7 +1,7 @@
 <script lang="ts">
   import NginxFields from './NginxFields.svelte'
   import NginxLocations from './NginxLocations.svelte'
-  import {accessNames,listenerNames,accessValue,setAccess,setField,policyFields,proxyActive,visiblePolicyFields,commonPolicyKeys,policyGroups,type GlobalSettings,type Settings} from './nginx-config'
+  import {accessNames,listenerNames,accessValue,setAccess,setField,mergePolicy,locationInheritance,policyFields,proxyActive,visiblePolicyFields,commonPolicyKeys,policyGroups,type GlobalSettings,type Settings} from './nginx-config'
   let { value = $bindable({}), global, kind = 'domain', defaults = false, disabled = false, pending = $bindable(false) }:
     {value: Settings; global: GlobalSettings; kind?: string; defaults?: boolean; disabled?: boolean; pending?: boolean} = $props()
   const inherited = $derived(defaults ? {} : global.site_defaults)
@@ -12,10 +12,13 @@
   let routeBaseline = $state('')
   let locationPending = $state(false)
   const routeJsonPending = $derived(routeText!==routeBaseline)
-  $effect(()=>{pending=locationPending||routeJsonPending})
   let routeError = $state('')
   let rawOpen = $state(false)
   let raw = $state('')
+  let rawBaseline = $state('')
+  const rawPending = $derived(raw!==rawBaseline)
+  const staleRaw = $derived(rawOpen && JSON.stringify(value,null,2)!==rawBaseline)
+  $effect(()=>{pending=locationPending||routeJsonPending||rawPending})
   let rawError = $state('')
   const routes = $derived(Array.isArray(value.routes) ? value.routes as Settings[] : [])
   const displayedRoutes = $derived(value.routes === undefined && Array.isArray(inherited.routes) ? inherited.routes as Settings[] : routes)
@@ -27,12 +30,14 @@
       setRoutes(parsed as Settings[])
     } catch(e) { routeError = String(e) }
   }
-  function openRaw() { raw = JSON.stringify(value,null,2); rawError = ''; rawOpen = true }
+  function openRaw() { raw = JSON.stringify(value,null,2); rawBaseline=raw; rawError = ''; rawOpen = true }
+  function cancelRaw(){raw=rawBaseline;rawError='';rawOpen=false}
   function applyRaw() {
     try {
+      if(staleRaw)throw new Error('Structured settings changed. Reopen JSON to edit the latest draft.')
       const parsed: unknown = JSON.parse(raw)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Settings must be an object')
-      value = parsed as Settings; rawOpen = false; rawError = ''; routeText = JSON.stringify(value.routes ?? [],null,2); routeBaseline=routeText
+      value = parsed as Settings; rawBaseline=raw; rawOpen = false; rawError = ''; routeText = JSON.stringify(value.routes ?? [],null,2); routeBaseline=routeText
     } catch(e) { rawError = String(e) }
   }
 </script>
@@ -54,16 +59,16 @@
   <h3>Proxy capabilities</h3>
   <NginxFields fields={commonFields} bind:value {inherited} {disabled}/>
 {/if}
-<div hidden={!proxy}><details>
+<div hidden={!proxy&&!locationPending&&!routeJsonPending}><details>
   <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + (displayedRoutes.length === 1 ? ' rule' : ' rules') : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
-  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} disabled={disabled||routeJsonPending} bind:pending={locationPending} onChange={setRoutes}/>
+  <NginxLocations routes={displayedRoutes} inherited={locationInheritance(mergePolicy(inherited,value),{})} {global} disabled={disabled||routeJsonPending||rawPending} bind:pending={locationPending} onChange={setRoutes}/>
   <button type="button" disabled={disabled||pending} onclick={() => setRoutes(undefined)}>Inherit routes</button>
   <button type="button" disabled={disabled||pending} onclick={() => setRoutes([])}>Clear all routes</button>
   <details ontoggle={e => { if (e.currentTarget.open && !routeJsonPending) {routeText=JSON.stringify(value.routes ?? inherited.routes ?? [],null,2);routeBaseline=routeText} }}>
     <summary>Expert route JSON (optional)</summary>
-    <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled||locationPending}></textarea>
-    <button type="button" disabled={disabled||locationPending} onclick={editRoutes}>Apply route JSON to draft</button>
+    <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled||locationPending||rawPending}></textarea>
+    <button type="button" disabled={disabled||locationPending||rawPending} onclick={editRoutes}>Apply route JSON to draft</button>
      {#if routeJsonPending}<button type="button" disabled={disabled} onclick={()=>{routeText=routeBaseline;routeError=''}}>Cancel route JSON edit</button><p class="muted">Apply or cancel the route JSON before saving.</p>{/if}
   </details>
   {#if routeError}<p class="form-error" role="alert">{routeError}</p>{/if}
@@ -92,10 +97,11 @@
       </details>
     {/if}
   {/each}
-<details open={rawOpen} ontoggle={e => { if (e.currentTarget.open && !rawOpen) openRaw(); else if (!e.currentTarget.open) rawOpen=false }}>
+<details open={rawOpen} ontoggle={e => { if (e.currentTarget.open && !rawOpen) {if(!rawPending)openRaw();else rawOpen=true} else if (!e.currentTarget.open) rawOpen=false }}>
   <summary>Advanced managed settings JSON</summary>
-  <textarea aria-label="Managed settings JSON" bind:value={raw} rows="8" disabled={disabled}></textarea>
-  <button type="button" disabled={disabled||pending} onclick={applyRaw}>Apply JSON to draft</button>
+  <textarea aria-label="Managed settings JSON" bind:value={raw} rows="8" disabled={disabled||locationPending||routeJsonPending}></textarea>
+  <button type="button" disabled={disabled||locationPending||routeJsonPending||staleRaw} onclick={applyRaw}>Apply JSON to draft</button>
+  {#if rawPending||staleRaw}<button type="button" {disabled} onclick={cancelRaw}>Cancel settings JSON edit</button><p class="muted">{staleRaw?'Structured settings changed; cancel and reopen JSON to use the current draft.':'Apply or cancel the settings JSON before saving.'}</p>{/if}
   {#if rawError}<p class="form-error" role="alert">{rawError}</p>{/if}
 </details>
 </details>

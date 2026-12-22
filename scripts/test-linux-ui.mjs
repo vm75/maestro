@@ -54,7 +54,7 @@ const server=createServer(async(req,res)=>{
     if(key==='nginx/access-preview') {
       const access=body.settings.access_policy || 'legacy';
       if(access==='public')await sleep(700);
-      return json(res,{...site.effective_access,access_policy:access,allowed_sources:access==='deny'?[]:access==='public'?null:['127.0.0.1/32'],routes:[]});
+      return json(res,{...site.effective_access,access_policy:access,allowed_sources:access==='deny'?[]:access==='public'&&body.kind!=='subfolder'?null:['127.0.0.1/32'],inherited_from:body.kind==='subfolder'?body.domain:null,routes:[]});
     }
     if(key==='certificates'){
       if(method==='POST'){certs.push({...body,id:'cert-1',exists:false,renewal_due:true});return json(res,{message:'Certificate definition created'});}
@@ -167,10 +167,21 @@ try{
   await waitFor(()=>calls.some(c=>c.path.endsWith('/nginx/access-preview')&&c.body.settings.routes?.some(r=>r.path==='/api/'&&r.rate_limit?.zone==='wplogin'&&r.rate_limit?.burst===0&&r.children?.some(child=>child.path==='/api/events'&&child.match==='exact'))),'nested location and supplemental rate limit');
   await field('Path','/unfinished');const siteWrites=calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length;
   await click('Save site');await wait('document.body.innerText.includes("Apply or cancel pending location edits")');assert.equal(calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length,siteWrites);
-  await click('Cancel path edit');await click('Save site');await waitFor(()=>savedSite.settings.routes?.some(r=>r.path==='/api/'&&r.children?.some(c=>c.path==='/api/events')),'persist nested locations');
+  await click('Cancel path edit');
+  await click('Advanced managed settings JSON');
+  const jsonEdit='document.querySelector(\'textarea[aria-label="Managed settings JSON"]\')';
+  await ev(`(()=>{const e=${jsonEdit};const next=JSON.parse(e.value);next.access_log=false;e.value=JSON.stringify(next);e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  await click('Save site');await wait('document.body.innerText.includes("settings JSON before saving")');assert.equal(calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length,siteWrites);
+  await click('Advanced managed settings JSON');await click('Advanced managed settings JSON');assert.equal(await ev(`JSON.parse(${jsonEdit}.value).access_log`),false,'closing JSON must retain pending edits');
+  await field('Access policy','renamed_access');await wait('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Apply JSON to draft").disabled');
+  await click('Cancel settings JSON edit');await click('Advanced managed settings JSON');
+  assert.equal(await ev(`JSON.parse(${jsonEdit}.value).access_policy`),'renamed_access','reopened JSON reflects structured edits');
+  await click('Advanced managed settings JSON');await field('Access policy','public');
+  await click('Save site');await waitFor(()=>savedSite.settings.routes?.some(r=>r.path==='/api/'&&r.children?.some(c=>c.path==='/api/events')),'persist nested locations');
   await click('Edit');await wait('document.body.innerText.includes("Edit site")');await click('Locations · 4 rules');assert.ok(await ev('document.body.innerText.includes("/api/")'),'saved locations reopened');
   const editRow=async name=>waitFor(()=>ev('(()=>{const row=[...document.querySelectorAll("tbody tr")].find(r=>r.querySelector("td strong")?.textContent.trim()==='+JSON.stringify(name)+');const button=[...row?.querySelectorAll("button")||[]].find(b=>b.textContent.trim()==="Edit"&&!b.disabled);if(!button)return false;button.click();return true})()'),'edit '+name);
   await editRow('example.test/child');await wait('[...document.querySelectorAll("label")].some(l=>l.textContent.trim()==="Domain"&&l.querySelector("input")?.value==="example.test"&&document.body.innerText.includes("Subfolder name"))');
+  await field('Access policy','public');await wait('document.querySelector("details.policy-note summary")?.textContent.includes("Restricted")');
   await click('Locations · 1 rule');await field('Path','/stale');
   await editRow('other.test/child');await wait('[...document.querySelectorAll("label")].some(l=>l.textContent.trim()==="Domain"&&l.querySelector("input")?.value==="other.test")');
   await click('Locations · 1 rule');assert.ok(await ev('![...document.querySelectorAll("input")].some(i=>i.value==="/stale")'),'same-name subfolder must not inherit pending draft');

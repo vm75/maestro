@@ -47,7 +47,7 @@
   function number(value:string) {return value.trim() ? Number(value) : 0}
   async function save() {
     error=''
-    if(pendingLocations){error='Apply or cancel pending default location edits before saving.';onSectionChange?.('policies');return}
+    if(pendingLocations){error='Apply or cancel pending default location edits or settings JSON before saving.';onSectionChange?.('policies');return}
     try {
       const next=clone(draft)
       next.allowed_ips=lines(allowed);next.free_subdomains=lines(suffixes)
@@ -136,7 +136,7 @@
     </div><p class="muted">Save validates the full configuration, regenerates managed sites, tests Nginx and reloads if running. Invalid changes are rolled back by the server.</p>
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     <button type="submit">Save global settings</button>
-  </fieldset><button type="button" onclick={onCancel}>Close editor</button>
+  </fieldset><button type="button" onclick={()=>{if(!pendingLocations||confirm('Discard pending location or settings JSON edits?'))onCancel()}}>Close editor</button>
 </form>
 <style>
   [hidden]{display:none!important}
