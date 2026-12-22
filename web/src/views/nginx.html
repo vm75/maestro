@@ -1,7 +1,13 @@
       <section class="view" id="view-nginx">
         <div class="notice nginx-status-line"><span>Site changes are tested and reload a running nginx. Service
             lifecycle is managed from Services.</span><span id="nginx-status" class="muted">Loading…</span><div class="actions"><button class="btn" onclick="nginxCommand('test')">Test</button><button class="btn" onclick="nginxCommand('reload')">Reload</button></div></div>
-        <details class="card nginx-card nginx-accordion" open>
+        <div class="actions" aria-label="Nginx sections">
+          <button type="button" class="btn primary" data-nginx-tab="sites" aria-pressed="true" onclick="nginxSelectPage('sites')">Sites</button>
+          <button type="button" class="btn" data-nginx-tab="policies" aria-pressed="false" onclick="nginxSelectPage('policies')">Policies</button>
+          <button type="button" class="btn" data-nginx-tab="settings" aria-pressed="false" onclick="nginxSelectPage('settings')">Settings</button>
+          <button type="button" class="btn" data-nginx-tab="logs" aria-pressed="false" onclick="nginxSelectPage('logs')">Logs</button>
+        </div>
+        <details class="card nginx-card nginx-accordion" data-nginx-page="sites" open>
           <summary><span>Sites</span><span class="muted">Domains, subdomains, and subfolders</span></summary>
           <div class="nginx-accordion-body">
             <div class="card-head">
@@ -27,9 +33,10 @@
             </div>
           </div>
         </details>
-        <div class="card nginx-summary-card"><div class="card-head"><h2>Setup quick reference</h2><button type="button" class="btn" onclick="openNginxReference()">Open guide</button></div><p class="muted">Settings for PWAs, WordPress, and video, photo, audio, and book servers.</p></div>
-        <div class="card nginx-summary-card"><div class="card-head"><h2>Shared policies &amp; settings</h2><button class="btn" onclick="editNginxSettings()">Configure</button></div><p class="muted">Shared listeners, DNS, client allowlists, and defaults inherited by managed sites.</p></div>
-        <details class="card nginx-card nginx-accordion">
+        <div class="card nginx-summary-card" data-nginx-page="sites"><div class="card-head"><h2>Setup quick reference</h2><button type="button" class="btn" onclick="openNginxReference()">Open guide</button></div><p class="muted">Settings for PWAs, WordPress, and video, photo, audio, and book servers.</p></div>
+        <div class="card nginx-summary-card" data-nginx-page="policies" hidden><div class="card-head"><h2>Shared policies</h2><button class="btn" onclick="editNginxSettings('policies')">Configure</button></div><p class="muted">Access rules, listeners, request limits and default site settings.</p></div>
+        <div class="card nginx-summary-card" data-nginx-page="settings" hidden><div class="card-head"><h2>Nginx settings</h2><button class="btn" onclick="editNginxSettings('settings')">Configure</button></div><p class="muted">HTTP and certificate validation, DNS, workers, directories and cache defaults.</p></div>
+        <details class="card nginx-card nginx-accordion" data-nginx-page="logs" hidden open>
           <summary><span>Logs</span><span class="muted">Read-only, manually refreshed</span></summary>
           <div class="nginx-accordion-body">
             <div class="card-head">

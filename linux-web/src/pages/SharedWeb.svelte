@@ -32,6 +32,8 @@
   let lock = $state<Lock | null>(null)
   let errors = $state<Record<string, string>>({})
   let loading = $state(false)
+  let nginxTab = $state<'sites'|'policies'|'settings'|'logs'>('sites')
+  const globalTab = $derived(nginxTab==='settings'?'settings':'policies')
   let filter = $state('')
   let selectedLog = $state('')
   let logText = $state('')
@@ -59,7 +61,7 @@
   function sortSites(key: typeof sortKey) { if (sortKey === key) sortDirection *= -1; else { sortKey = key; sortDirection = 1 } }
   const visibleSites = $derived.by(() => {
     const query = filter.toLowerCase()
-    const matches = (site: Site) => (site.display_name + ' ' + site.kind + ' ' + site.domain).toLowerCase().includes(query)
+    const matches = (site: Site) => (site.display_name + ' ' + site.kind + ' ' + site.domain + ' ' + (site.effective_access?.access_policy ?? '') + ' ' + site.state).toLowerCase().includes(query)
     const compare = (a: Site,b: Site) => sortDirection * (sortKey === 'port' ? (a.port ?? 0)-(b.port ?? 0) : String(a[sortKey]).localeCompare(String(b[sortKey]))) || a.display_name.localeCompare(b.display_name)
     const parents = sites.filter(s=>s.kind==='domain').sort(compare)
     const children = sites.filter(s=>s.kind!=='domain').sort(compare)
@@ -72,8 +74,8 @@
   let globalSection = $state<HTMLElement>()
   let siteEditor = $state<HTMLDetailsElement>()
   let globalFromSite = $state(false)
-  function configureGlobal(fromSite = false) { globalFromSite=fromSite; if (settings && !globalDraft) globalDraft = clone(settings); globalSection?.scrollIntoView({block:'start'}) }
-  function closeGlobal() { globalDraft=null; if(globalFromSite)siteEditor?.scrollIntoView({block:'start'}); globalFromSite=false }
+  function configureGlobal(fromSite = false) { globalFromSite=fromSite; if(fromSite)nginxTab='policies'; if (settings && !globalDraft) globalDraft = clone(settings); void tick().then(()=>globalSection?.scrollIntoView({block:'start'})) }
+  function closeGlobal() { globalDraft=null; if(globalFromSite){nginxTab='sites';void tick().then(()=>siteEditor?.scrollIntoView({block:'start'}))}; globalFromSite=false }
 
   async function refresh() {
     lockController?.abort(); controller?.abort()
@@ -243,7 +245,10 @@
         {/each}
       </div>
     </section>
-    <section class="panel">
+    <div class="connection-tabs" aria-label="Nginx sections">
+      {#each (['sites','policies','settings','logs'] as const) as tab}<button type="button" class:active={nginxTab===tab} aria-pressed={nginxTab===tab} onclick={()=>nginxTab=tab}>{tab[0].toUpperCase()+tab.slice(1)}</button>{/each}
+    </div>
+    <section class="panel" hidden={nginxTab!=='sites'}>
       <div class="resource-heading"><h2>Sites</h2><span>{sites.length} sites</span></div>
       <label for="site-filter">Filter sites</label><input id="site-filter" type="search" bind:value={filter} placeholder="Find a domain or subfolder…" />
       <div class="shared-table"><table><thead><tr>{#each [{key:'display_name',label:'Site'},{key:'port',label:'Port'},{key:'managed',label:'Configuration'},{key:'state',label:'State'}] as column}<th aria-sort={sortKey===column.key ? (sortDirection===1?'ascending':'descending') : 'none'}><button type="button" onclick={()=>sortSites(column.key as typeof sortKey)}>{column.label} {sortKey===column.key?(sortDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Actions</th></tr></thead><tbody>
@@ -289,15 +294,15 @@
         </details>
       {/if}
     </section>
-    <section class="panel"><div class="resource-heading"><h2>Setup quick reference</h2><button type="button" onclick={openReference}>Open guide</button></div><p>Settings for PWAs, WordPress, and media servers.</p></section>
-    <section class="panel" bind:this={globalSection}><div class="resource-heading"><h2>Shared policies &amp; settings</h2></div><p>Shared listeners, client allowlists and defaults inherited by managed sites.</p>
+    <section class="panel" hidden={nginxTab!=='sites'}><div class="resource-heading"><h2>Setup quick reference</h2><button type="button" onclick={openReference}>Open guide</button></div><p>Settings for PWAs, WordPress, and media servers.</p></section>
+    <section class="panel" hidden={nginxTab!=='policies' && nginxTab!=='settings'} bind:this={globalSection}><div class="resource-heading"><h2>{nginxTab==='settings'?'Nginx settings':'Shared policies'}</h2></div><p>{nginxTab==='settings'?'HTTP access, DNS, workers and runtime configuration.':'Access rules, listeners, request limits and default site settings.'}</p>
       {#if settings}
-        <dl class="shared-stats"><div><dt>Listener profiles</dt><dd>{Object.keys(settings.listener_profiles).length}</dd></div><div><dt>Access policies</dt><dd>{Object.keys(settings.access_policies).length}</dd></div><div><dt>Limit policies</dt><dd>{Object.keys(settings.limit_policies).length}</dd></div><div><dt>Allowed IP entries</dt><dd>{settings.allowed_ips.length}</dd></div></dl>
-        {#if globalDraft}<NginxGlobalEditor initial={globalDraft} {usage} disabled={busy || !allowWrites} onSave={saveGlobal} onCancel={closeGlobal}/>
+        <dl class="shared-stats" hidden={nginxTab!=='policies'}><div><dt>Listener profiles</dt><dd>{Object.keys(settings.listener_profiles).length}</dd></div><div><dt>Access policies</dt><dd>{Object.keys(settings.access_policies).length}</dd></div><div><dt>Limit policies</dt><dd>{Object.keys(settings.limit_policies).length}</dd></div><div><dt>Allowed IP entries</dt><dd>{settings.allowed_ips.length}</dd></div></dl>
+        {#if globalDraft}<NginxGlobalEditor initial={globalDraft} {usage} section={globalTab} onSectionChange={next=>nginxTab=next} disabled={busy || !allowWrites} onSave={saveGlobal} onCancel={closeGlobal}/>
         {:else}<button disabled={busy} onclick={()=>configureGlobal()}>{allowWrites?'Configure global settings':'Inspect global settings'}</button>{/if}
       {/if}
     </section>
-    <section class="panel"><div class="resource-heading"><h2>Nginx logs</h2></div>
+    <section class="panel" hidden={nginxTab!=='logs'}><div class="resource-heading"><h2>Nginx logs</h2></div>
       <p class="resource-hint">Log content is requested only when you select Read log.</p>
       <label for="nginx-log">Log file</label><select id="nginx-log" bind:value={selectedLog} disabled={logLoading}>{#each logs as log}<option value={log.path}>{log.path} ({log.size} bytes)</option>{/each}</select>
       <button disabled={!selectedLog || logLoading} onclick={readLog}>{logLoading ? 'Reading…' : 'Read log'}</button>
@@ -391,6 +396,7 @@
         </details>
       </dialog>
 <style>
+  [hidden]{display:none!important}
   .reference-dialog{max-width:min(60rem,95vw);max-height:90vh;overflow:auto}
   .child-site{padding-left:1.5rem}
   fieldset{border:0;padding:0;margin:0;min-width:0}

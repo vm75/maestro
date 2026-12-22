@@ -122,11 +122,13 @@ try {
   site.settings.routes.push({path:'/events',proxy_transport:'sse',children:[{path:'/events/private',access_policy:'trusted'}]});
   await api('/nginx/objects/domain/example.test/example.test','PUT',{settings:site.settings});
   await evaluate('editNginxObject("domain","example.test","example.test")'); await wait('!!document.querySelector("#nginx-object-form")');
-  await evaluate(`const f=document.getElementById('nginx-object-form'), rows=f.querySelectorAll('[data-path-rule]'); rows[2].querySelector('[data-route-access]').value='public'; nginxPathRulesChanged(f); document.getElementById('editor-save').click()`);
+  await evaluate(`const f=document.getElementById('nginx-object-form'), rows=f.querySelectorAll('[data-path-rule]'); rows[2].querySelector('[data-route-access]').value='public'; rows[2].querySelector('[name=location_2_cache_policy]').value='no_cache'; nginxPathRulesChanged(f); document.getElementById('editor-save').click()`);
   await wait('!document.getElementById("editor").open');
   const routes=(await api('/nginx/objects/domain/example.test/example.test')).settings.routes;
-  assert.equal(routes[2].proxy_transport,'sse'); assert.deepEqual(routes[2].children,[{path:'/events/private',access_policy:'trusted'}]);
+  assert.equal(routes[2].proxy_transport,'sse'); assert.equal(routes[2].cache_policy,'no_cache'); assert.deepEqual(routes[2].children,[{path:'/events/private',access_policy:'trusted'}]);
   await evaluate('editNginxObject("domain","example.test","example.test")'); await wait('!!document.querySelector("#nginx-object-form")');
+  await evaluate(`const f=document.getElementById('nginx-object-form'); f.querySelector('[data-block-path]').value='/internal'; f.querySelector('[data-quick-access]').value='trusted'; nginxAddBlockedPath(f);`);
+  assert.deepEqual(await evaluate("JSON.parse(document.querySelector('#nginx-object-form [name=routes]').value).slice(-2).map(r=>[r.path,r.match,r.access_policy])"),[['/internal','exact','trusted'],['/internal/','prefix','trusted']]);
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.disable_root.value='true'; f.elements.disable_root.dispatchEvent(new Event('change',{bubbles:true}))`);
   await wait('document.querySelector("[data-nginx-path-controls]").hidden && !document.querySelector("[data-nginx-container-help]").hidden && !document.querySelector("[data-effective-access]").textContent.includes("Blocked:")');
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.disable_root.value='false'; f.elements.disable_root.dispatchEvent(new Event('change',{bubbles:true}))`);
