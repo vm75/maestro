@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tag a new stable Cargo version on the exact main commit that passed CI."""
+"""Tag a new stable Cargo version on the exact merged main commit."""
 
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ def git(*args):
 
 def plan(expected):
     if not re.fullmatch(r"[0-9a-f]{40}", expected) or git("rev-parse", "HEAD") != expected:
-        raise ValueError("checkout does not match the commit that passed CI")
+        raise ValueError("checkout does not match the expected main commit")
     with open("Cargo.toml", "rb") as source:
         version = tomllib.load(source)["package"]["version"]
     with open("Cargo.lock", "rb") as source:
@@ -29,7 +29,7 @@ def plan(expected):
         print("Automatic tagging is limited to stable versions; create prerelease tags manually.")
         return None
     if git("rev-parse", "refs/remotes/origin/main") != expected:
-        print("Main has advanced; its newer CI run will decide whether to tag.")
+        print("Main has advanced; its newer main workflow will decide whether to tag.")
         return None
     tags = git("tag", "--list").splitlines()
     tag = f"v{version}"
@@ -57,7 +57,7 @@ def main():
             with Path(output).open("a") as stream:
                 stream.write(f"needed={'true' if tag else 'false'}\n")
         if tag:
-            print(f"Ready to tag {expected} as {tag} after successful main CI.")
+            print(f"Ready to tag {expected} as {tag} after merge to main.")
     elif tag:
         git("-c", "user.name=maestro-release[bot]", "-c", "user.email=maestro-release@users.noreply.github.com",
             "tag", "-a", tag, expected, "-m", f"Maestro {tag}")

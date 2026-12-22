@@ -1,0 +1,34 @@
+name: Linux UI parity
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-ui:
+    name: Linux UI parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out selected revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: linux-web/package-lock.json
+
+      - name: Check and build Linux frontend
+        run: |
+          npm --prefix linux-web ci
+          npm --prefix linux-web run check
+          npm --prefix linux-web run build
+
+      - name: Test Linux shared-module browser workflows
+        run: |
+          browser=$(command -v google-chrome || command -v chromium)
+          node scripts/test-linux-ui.mjs "$browser"

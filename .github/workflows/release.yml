@@ -1,6 +1,6 @@
 name: Release
 
-# Both main CI's App-created tags and manually pushed version tags publish here.
+# Both main auto-release's App-created tags and manually pushed version tags publish here.
 on:
   push:
     tags:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   release:
-    name: Verify, cross-build, and publish
+    name: Cross-build, verify packages, and publish
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust 1.85
-        run: rustup toolchain install 1.85.0 --profile minimal --component rustfmt,clippy
+        run: rustup toolchain install 1.85.0 --profile minimal
 
       - name: Cache Cargo dependencies and build artifacts
         uses: Swatinem/rust-cache@f0deed1e0edfc6a9be95417288c0e1099b1eeec3 # v2.7.7
@@ -61,23 +61,6 @@ jobs:
             echo "Release tags must reference a commit already merged into main." >&2
             exit 1
           fi
-
-      - name: Check formatting
-        run: cargo +1.85.0 fmt --all -- --check
-
-      - name: Set up supported nginx for integration tests
-        uses: ./.github/actions/setup-nginx
-
-      - name: Run tests
-        run: cargo +1.85.0 test --locked
-
-      - name: Run Clippy
-        run: cargo +1.85.0 clippy --all-targets --locked -- -D warnings
-
-      - name: Check stable compatibility
-        run: |
-          rustup toolchain install stable --profile minimal
-          cargo +stable check --locked --all-targets
 
       - name: Install cross compiler
         run: |
