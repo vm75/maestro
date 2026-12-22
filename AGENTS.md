@@ -81,16 +81,13 @@ firmware. Legacy MIPS support is not promised.
 
 ## Release workflow
 
-CI runs on every push to main and opt-in `ci/**` branches. Opt-in branch CI
-applies Rust 1.85.0 Clippy fixes and formatting, commits tracked Rust changes
-without force-pushing, and explicitly dispatches strict CI on the corrected head.
-Main and manual proposed-merge checks remain read-only. Other PRs are
-manual: workflow_dispatch accepts an open PR number to check its proposed merge,
-or no number to check the selected branch. Successful push CI on current main
-automatically tags a new stable version matching `Cargo.toml` and `Cargo.lock`.
-Tagging requires the release GitHub App credentials documented in `docs/releases.md`.
-Annotated version tags trigger the separate full release checks and publication
-of AArch64 musl archives/IPKs with SHA-256 checksums. Manual tags remain supported.
+PRs targeting main automatically run component-scoped, read-only CI. The
+`PR validation` job aggregates the selected checks; a manual dispatch runs all
+suites. Main pushes run only automatic release tagging, using the GitHub App
+credentials, matching Cargo manifest/lockfile version and verified PR validation.
+Version changes must increase SemVer without reusing a tag. Version tags trigger
+AArch64 cross-compilation, package validation and publication, without repeating
+PR regression suites. Manual tags remain supported.
 Do not commit `dist/` output or retag published versions; never deploy to
 production routers automatically.
 

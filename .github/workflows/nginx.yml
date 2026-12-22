@@ -1,0 +1,22 @@
+name: Nginx configuration integration
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nginx
+      - name: Install Python test requirements
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nginx-python"
+          "$RUNNER_TEMP/nginx-python/bin/python" -m pip install -r requirements.txt
+      - name: Test templates and real Nginx policies
+        run: |
+          "$RUNNER_TEMP/nginx-python/bin/python" -m unittest discover -s config/nginx/tests -p 'test_*.py' -v

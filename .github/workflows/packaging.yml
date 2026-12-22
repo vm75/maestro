@@ -1,0 +1,24 @@
+name: Router packaging
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify Entware IPK structure and installation hooks
+        run: bash scripts/test-package-ipk.sh
+      - name: Verify tarball structure and checksum with a fixture binary
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          printf '#!/bin/sh\nexit 0\n' > "$RUNNER_TEMP/maestro"
+          bash scripts/package-release.sh "v$version" aarch64-unknown-linux-musl "$RUNNER_TEMP/maestro"
+          package="maestro-v$version-aarch64-unknown-linux-musl"
+          (cd dist && sha256sum -c "$package.tar.gz.sha256")
+          tar -tzf "dist/$package.tar.gz" | grep -Fx "$package/maestro"
+          tar -tzf "dist/$package.tar.gz" | grep -Fx "$package/scripts/install-merlin.sh"

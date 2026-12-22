@@ -1,0 +1,43 @@
+name: Router backend
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install baseline Rust
+        run: rustup toolchain install 1.85.0 --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@f0deed1e0edfc6a9be95417288c0e1099b1eeec3 # v2.7.7
+      - name: Set up supported nginx for integration tests
+        uses: ./.github/actions/setup-nginx
+      - name: Run tests
+        run: cargo +1.85.0 test --locked
+      - name: Run Clippy
+        run: cargo +1.85.0 clippy --all-targets --locked -- -D warnings
+      - name: Build release binary
+        run: cargo +1.85.0 build --release --locked
+  stable:
+    name: Stable compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out selected revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Cache Cargo dependencies and build artifacts
+        uses: Swatinem/rust-cache@f0deed1e0edfc6a9be95417288c0e1099b1eeec3 # v2.7.7
+
+      - name: Check all targets on stable Rust
+        run: cargo +stable check --locked --all-targets

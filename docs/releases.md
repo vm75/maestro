@@ -9,52 +9,22 @@ The [GitHub Releases page](https://github.com/vm75/maestro/releases) offers
 versioned AArch64 musl tarballs, and for stable tags, `aarch64-3.10`
 Entware IPKs. Each artifact has a SHA-256 checksum file.
 
-CI runs automatically on every push to `main`, including PR merges and direct
-pushes. Branches named `ci/**`, such as `ci/backup-fix`, also run automatically
-on pushes, even without an open PR. Ordinary feature branches and PR events
-do not trigger CI.
-
-Opt-in `ci/**` branch runs first apply machine-applicable Clippy fixes with
-Rust 1.85.0 and run rustfmt. If tracked Rust files change, CI commits the
-corrections to that branch (never force-pushing) and explicitly dispatches a
-strict CI run on the corrected head with auto-fix disabled. The original run
-skips the full checks in that case. If nothing changes, the original run
-continues to the strict checks. Main and manual proposed-merge PR checks remain
-read-only. Non-fixable Clippy warnings and compilation errors still fail strict CI.
-Use `make fix` locally for the same baseline commands, including on dirty
-working trees; review the resulting diff before committing.
-
-To check an **open PR manually**, select **Actions → CI → Run workflow**, select
-`main`, and enter its PR number. The workflow pins the proposed merge result
-against `main` to one commit for all check jobs. To run auto-fix manually,
-select a `ci/**` branch, leave the PR number at 0 and enable auto-fix. Alternatively:
-
-```sh
-gh workflow run ci.yml --ref main -f pr_number=123
-# Leave the PR number blank to check the selected branch:
-gh workflow run ci.yml --ref main
-```
-
-Manual runs and `ci/**` branch runs never create release tags. Do not require
-automatic PR checks in branch protection if ordinary PRs should remain manual.
+Pull requests targeting main run component-scoped, read-only CI. The required
+`PR validation` check aggregates the selected suites. A manual CI dispatch runs
+all suites. Pushes to feature branches do not automatically run CI.
 
 ## Automatic release tags
 
-After Rust 1.85 CI, stable compatibility, Linux UI parity and native Linux
-integration all pass for a push to `main`, the tagging job reads the tested
-commit's Cargo version and verifies the lockfile matches. The skipped auto-fix
-job on `main` does not block tagging; failed, skipped or cancelled validation
-jobs do. If main has advanced, that older run skips tagging and leaves the decision
-to the newer run. A new stable version greater than existing stable tags gets an
-annotated `vX.Y.Z` tag on the exact tested commit. Existing version tags are left
-untouched, so later merges without a version bump skip publication. Prereleases
-and versions with build metadata require manual tags.
+After a merge to main, a lightweight separate workflow checks the Cargo version
+and lockfile. PR version checks reject regressions and reused tags. Before
+creating a new stable tag, the workflow verifies the exact merged commit,
+base and successful PR validation. Existing tags are left untouched. Prereleases and versions with
+build metadata require manual tags. Main does not rerun PR regression suites.
 
 The tagging job uses a short-lived GitHub App installation token scoped to this
-repository with **Contents: write**. GitHub's built-in `GITHUB_TOKEN` cannot trigger
-the tag-push release workflow; an App token can. The token action revokes its token
-when the job ends. Only successful automatic main CI can access this tagging job;
-PR and opt-in branch checks have no release credentials.
+repository with **Contents: write**. GitHub's built-in `GITHUB_TOKEN` cannot
+trigger the tag-push release workflow; an App token can. PR checks have no
+release credentials.
 
 ### One-time GitHub App setup
 
@@ -72,14 +42,12 @@ PR and opt-in branch checks have no release credentials.
 
 See GitHub's [App authentication guide](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/making-authenticated-api-requests-with-a-github-app-in-a-github-actions-workflow).
 Missing credentials fail the tagging job with a setup message only when a new tag
-is needed; the CI check jobs still run. After configuring credentials, rerun the
-failed tagging job. If main has advanced, use its newer push CI instead.
+is needed; PR checks are independent of tagging.
 
 ## Release publication
 
-Pushing a version tag starts a separate full release: version and ancestry
-validation, Rust formatting, tests, Clippy, stable toolchain compatibility,
-AArch64 musl cross-compilation, tarball/IPK packaging, checksum verification, and GitHub
+Pushing a version tag starts a separate release: version and ancestry
+validation, verified PR validation, AArch64 musl cross-compilation, tarball/IPK packaging, checksum verification, and GitHub
 Release publication. Tags must match Cargo's version and point to commits
 already merged into `main`. A prerelease tag publishes a GitHub prerelease.
 IPKs are published only for strict stable `vMAJOR.MINOR.PATCH` tags; prerelease
@@ -89,7 +57,7 @@ live Asuswrt-Merlin router verifies the stable IPK checksum before invoking
 `opkg install`, or prints the manual command if it cannot install.
 No release workflow installs anything onto a router automatically.
 
-CI and release tests install nginx.org stable packages from its signed Ubuntu
+PR integration tests install nginx.org stable packages from its signed Ubuntu
 repository using the shared setup action. The bundled nginx configuration
 requires nginx 1.25.1+ with the HTTP/2 module; the setup checks both before tests.
 
@@ -109,8 +77,8 @@ Maestro CI still installs upstream nginx for configuration/integration tests.
 
 1. Update `Cargo.toml` using Semantic Versioning, refresh `Cargo.lock`,
    and update `CHANGELOG.md`. Run local checks and the release build.
-2. Merge the version changes into `main` and let automatic main CI pass. With the
-   App configured, it creates the stable version tag and starts release publication.
+2. Merge the validated version PR into `main`. With the App configured, the
+   separate tagging workflow creates the stable tag and starts release publication.
 3. For a manual release or prerelease, from the updated `main`, create and push
    an annotated tag after verifying CI:
 

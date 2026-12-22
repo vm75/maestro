@@ -1,0 +1,24 @@
+name: Version and release policy
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Cargo manifest and lockfile version
+        run: python3 scripts/ci-scope.py --check-version
+      - name: Validate Cargo metadata
+        run: cargo metadata --locked --no-deps --format-version 1 > /dev/null
+      - name: Reject invalid release version progression
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check-release-version.py
+      - name: Test automatic release policy and PR verification
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*release*.py' -v

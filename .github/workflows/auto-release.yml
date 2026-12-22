@@ -1,0 +1,66 @@
+name: Tag new stable version
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  tag:
+    name: Tag new stable version
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: automatic-release-tag
+      cancel-in-progress: false
+    steps:
+      - name: Check out merged commit and release tags
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine whether this version needs a tag
+        id: plan
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: python3 scripts/auto-release.py plan
+
+      - name: Verify merged PR passed required validation
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: python3 scripts/verify-release-pr.py
+
+      - name: Check release App configuration
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          APP_CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$APP_CLIENT_ID" || -z "$APP_PRIVATE_KEY" ]]; then
+            echo "::error::Configure RELEASE_APP_CLIENT_ID (Actions variable) and RELEASE_APP_PRIVATE_KEY (Actions secret); see docs/releases.md."
+            exit 1
+          fi
+
+      - name: Create repository-scoped release token
+        if: steps.plan.outputs.needed == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Push annotated release tag to start the Release workflow
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          gh auth setup-git --hostname github.com
+          python3 scripts/auto-release.py tag
