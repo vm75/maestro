@@ -1,6 +1,7 @@
 """Integration coverage for route policies and reviewed healthcheck log suppression."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
@@ -70,7 +71,7 @@ def fixture(empty_filter=False, limits=False):
         dest = Path(tmp)
         upstream = f'http://127.0.0.1:{backend.server_port}'
         sites = yaml.safe_load((ROOT / 'examples/sites.yaml').read_text())['sites']
-        hostnames = [HA_HOST, 'policy.example.test', 'custom.example.test']
+        hostnames = [HA_HOST, 'policy.example.test', 'custom.example.test', 'mounted.example.test']
         for site in sites.values():
             hostnames.extend(site.get('server_name', '').split())
         host_map = ''.join(f'{host} {upstream};\n' for host in hostnames)
@@ -116,6 +117,15 @@ def fixture(empty_filter=False, limits=False):
                 (dest / folder / source.name.removesuffix('.jinja')).write_text(
                     env.get_template(f'{folder}/{source.name}').render(**context)
                 )
+        # Dynamic certificate paths are resolved at handshake time, not nginx -t.
+        cert_dir = dest / 'certs/example_test'
+        cert_dir.mkdir(parents=True)
+        subprocess.run([
+            'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+            '-keyout', str(cert_dir / 'privkey.pem'),
+            '-out', str(cert_dir / 'fullchain.pem'),
+            '-days', '1', '-subj', '/CN=example.test',
+        ], check=True, capture_output=True)
         enabled = dest / 'domains-enabled'
         enabled.mkdir()
         for index, site in enumerate(sites.values()):
@@ -212,7 +222,7 @@ def request(port, path, host='policy.example.test', method='GET', ua='TestClient
         connection.close()
 
 
-@unittest.skipUnless(shutil.which('nginx'), 'nginx required')
+@unittest.skipUnless(shutil.which('nginx') and shutil.which('openssl'), 'nginx and openssl required')
 class Policies(unittest.TestCase):
     def test_named_budgets_and_guards(self):
         with fixture(limits=True) as (dest, port):
