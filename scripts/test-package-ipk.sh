@@ -89,9 +89,15 @@ test "$(stat -c '%a' "$hook_test/state/fallback.sh")" = 755
 mkdir -p "$TMP/bin"
 tar -xzOf "$TMP/data.tar.gz" ./opt/etc/init.d/S99maestro | \
     sed -e 's|^PATH=.*|PATH="$INIT_TEST_BIN:/usr/bin:/bin"|' \
-        -e 's|^\. /opt/etc/init.d/rc.func$|. "$INIT_TEST_RC"|' > "$TMP/init"
+        -e 's|^\. /opt/etc/init.d/rc.func$|. "$INIT_TEST_RC"|' \
+        -e 's|/proc/|$INIT_TEST_PROC/|' \
+        -e '2i kill() { printf "%s\\n" "$*" >> "$INIT_TEST_SIGNALS"; return "${INIT_TEST_KILL_STATUS:-0}"; }' > "$TMP/init"
 cat > "$TMP/bin/pidof" <<'EOF'
 #!/bin/sh
+if [ -n "${INIT_TEST_PIDS:-}" ]; then
+    printf '%s\n' "$INIT_TEST_PIDS"
+    exit 0
+fi
 exit "${INIT_TEST_PID_STATUS:-1}"
 EOF
 chmod +x "$TMP/bin/pidof"
@@ -112,6 +118,27 @@ if INIT_TEST_PID_STATUS=0 sh "$TMP/init" stop; then
 fi
 if sh "$TMP/init" check; then
     echo "Init script reported a stopped service as running" >&2
+    exit 1
+fi
+# A PID alone is not readiness: neither the daemonizing parent nor a child
+# without a caught SIGUSR1 may be signaled. Only signal the ready child.
+export INIT_TEST_PROC="$TMP/proc" INIT_TEST_SIGNALS="$TMP/signals"
+mkdir -p "$INIT_TEST_PROC/101" "$INIT_TEST_PROC/102"
+printf 'Name:\tmaestro\nSigCgt:\t0000000000000001\n' > "$INIT_TEST_PROC/101/status"
+printf 'Name:\tmaestro\nSigCgt:\t0000000000000200\n' > "$INIT_TEST_PROC/102/status"
+if sh "$TMP/init" reconcile; then
+    echo "Init script reported reconciliation without a process" >&2
+    exit 1
+fi
+if INIT_TEST_PIDS="101 103" sh "$TMP/init" reconcile; then
+    echo "Init script reported reconciliation before signal handler readiness" >&2
+    exit 1
+fi
+test ! -e "$INIT_TEST_SIGNALS"
+INIT_TEST_PIDS="101 102 103" sh "$TMP/init" reconcile
+test "$(cat "$INIT_TEST_SIGNALS")" = "-USR1 102"
+if INIT_TEST_PIDS=102 INIT_TEST_KILL_STATUS=1 sh "$TMP/init" reconcile; then
+    echo "Init script hid a signal delivery failure" >&2
     exit 1
 fi
 echo "IPK package structure and checksum passed"

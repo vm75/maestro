@@ -4,6 +4,12 @@
 
 - Separate router configuration from durable operational state, consolidate firewall policy, migrate YAML-era HTTP-01 recovery records, and stop storing derived Nginx lists in the router input directory.
 
+## 0.14.1
+
+### Fixed
+
+- Prevent router boot-time reconciliation from terminating Maestro before its signal handlers are registered. Queue early reconciliation requests and retry until the daemon can safely accept signals.
+
 ## 0.14.0
 
 ### Added

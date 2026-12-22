@@ -34,6 +34,8 @@ use std::{
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::net::TcpListener;
+#[cfg(unix)]
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tower_http::trace::TraceLayer;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -334,6 +336,12 @@ fn validate_nginx_inputs(config: &AppConfig) -> Result<()> {
 }
 
 async fn serve(config: AppConfig) -> Result<()> {
+    // Register before any startup work. Tokio buffers notifications until the
+    // consumers are spawned, so router hooks cannot terminate an initializing
+    // daemon or lose a reconciliation request while its state is being loaded.
+    #[cfg(unix)]
+    let (reconcile_signal, reconfigure_signal) = register_startup_signals()?;
+
     validate_nginx_inputs(&config)?;
     config.ensure_directories()?;
     let stores = Stores::load(&config).await?;
@@ -353,10 +361,13 @@ async fn serve(config: AppConfig) -> Result<()> {
     }
 
     firewall.start().await;
-    spawn_firewall_reconcile_signal(state.clone());
-    spawn_reconfigure_signal();
     if let Err(error) = crate::certificate_http::recover_startup(&state).await {
         warn!(%error, "nginx ingress startup reconciliation failed; inspect certificate HTTP access status");
+    }
+    #[cfg(unix)]
+    {
+        spawn_firewall_reconcile_signal(state.clone(), reconcile_signal);
+        spawn_reconfigure_signal(reconfigure_signal);
     }
     state.start_certificate_renewal_loop();
     crate::certificate_http::start_reconciliation(state.clone());
@@ -414,16 +425,17 @@ async fn serve(config: AppConfig) -> Result<()> {
 }
 
 #[cfg(unix)]
-fn spawn_firewall_reconcile_signal(state: AppState) {
+fn register_startup_signals() -> Result<(Signal, Signal)> {
+    Ok((
+        signal(SignalKind::user_defined1())
+            .context("unable to install firewall reconciliation signal")?,
+        signal(SignalKind::hangup()).context("unable to install reconfigure signal")?,
+    ))
+}
+
+#[cfg(unix)]
+fn spawn_firewall_reconcile_signal(state: AppState, mut signal: Signal) {
     tokio::spawn(async move {
-        let mut signal =
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::user_defined1()) {
-                Ok(signal) => signal,
-                Err(error) => {
-                    warn!(%error, "unable to install firewall reconciliation signal");
-                    return;
-                }
-            };
         while signal.recv().await.is_some() {
             if let Err(error) = state.firewall.reconcile().await {
                 warn!(%error, "signal-triggered firewall reconciliation failed");
@@ -435,21 +447,9 @@ fn spawn_firewall_reconcile_signal(state: AppState) {
     });
 }
 
-#[cfg(not(unix))]
-fn spawn_firewall_reconcile_signal(_state: AppState) {}
-
 #[cfg(unix)]
-fn spawn_reconfigure_signal() {
+fn spawn_reconfigure_signal(mut signal: Signal) {
     tokio::spawn(async move {
-        let mut signal = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
-        {
-            Ok(signal) => signal,
-            Err(error) => {
-                warn!(%error, "unable to install reconfigure signal");
-                return;
-            }
-        };
-
         while signal.recv().await.is_some() {
             // rc.func's reconfigure action uses SIGHUP for a reload. Keep the
             // process alive so service refresh does not become an accidental
@@ -458,9 +458,6 @@ fn spawn_reconfigure_signal() {
         }
     });
 }
-
-#[cfg(not(unix))]
-fn spawn_reconfigure_signal() {}
 
 async fn shutdown_signal(state: AppState) {
     let ctrl_c = async {
@@ -494,6 +491,26 @@ mod cli_tests {
     use std::path::Path;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn startup_signals_are_queued_before_consumers_start() {
+        let (mut reconcile, mut reconfigure) = register_startup_signals().unwrap();
+
+        // Deliver the signals before either receiver is polled.
+        assert_eq!(unsafe { libc::raise(libc::SIGUSR1) }, 0);
+        assert_eq!(unsafe { libc::raise(libc::SIGHUP) }, 0);
+
+        let timeout = std::time::Duration::from_secs(5);
+        tokio::time::timeout(timeout, reconcile.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(timeout, reconfigure.recv())
+            .await
+            .unwrap()
+            .unwrap();
+    }
 
     #[test]
     fn backup_and_upgrade_flags() {
