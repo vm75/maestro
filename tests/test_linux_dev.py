@@ -331,5 +331,100 @@ class GuidedLinuxInstallerTest(unittest.TestCase):
         self.assertEqual(minimal.stdout.splitlines(), ["none", "", "", "", "0"])
 
 
+
+class LinuxInstallerServiceTest(unittest.TestCase):
+    """Exercise the actual installer service helpers with no real systemd or root writes."""
+
+    def test_user_service_activation_and_rollback(self):
+        installer = SCRIPT.with_name("install-linux.sh")
+        for scenario in ("fresh", "upgrade", "migration", "failure", "shadowed"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / "bin").mkdir()
+                (root / "units").mkdir()
+                (root / "release").write_text("new binary")
+                if scenario in ("upgrade", "migration", "failure"):
+                    (root / "bin/maestro").write_text("old binary")
+                if scenario == "upgrade":
+                    (root / "units/maestro.service").write_text("old user unit")
+                if scenario in ("migration", "failure"):
+                    (root / "legacy.service").write_text("old system unit")
+                commands = r'''
+source "$INSTALLER"
+set -euo pipefail
+account=workload
+uid=1234
+home=/home/workload
+config=/home/workload/.config/maestro/maestro.yaml
+installed="$LAB/bin/maestro"
+binary="$LAB/release"
+service="$LAB/units/maestro.service"
+legacy_service="$LAB/legacy.service"
+log="$LAB/commands"
+loginctl() { echo "loginctl $*" >> "$log"; }
+systemctl() {
+  echo "system $*" >> "$log"
+  return 0
+}
+user_systemctl() {
+  echo "user $*" >> "$log"
+  case "$1" in
+    show)
+      case "$SCENARIO" in
+        upgrade) echo "$service" ;;
+        shadowed) echo /home/workload/.config/systemd/user/maestro.service ;;
+      esac ;;
+    is-enabled|is-active) [[ "$SCENARIO" == upgrade || "$1" == is-active && -e "$service" && "$SCENARIO" != failure ]] ;;
+    restart) [[ "$SCENARIO" != failure ]] ;;
+    *) return 0 ;;
+  esac
+}
+# The fixture runs unprivileged; only the ownership flags are mocked.
+install() { shift 4; command install "$@"; }
+prepare_user_manager
+install_maestro_service
+'''
+                result = subprocess.run(
+                    ["bash", "-c", commands],
+                    env=dict(os.environ, INSTALLER=str(installer), LAB=temp, SCENARIO=scenario),
+                    text=True, capture_output=True,
+                )
+                log = (root / "commands").read_text().splitlines()
+                self.assertEqual(log[:3], [
+                    "loginctl enable-linger workload",
+                    "system start user@1234.service",
+                    "user daemon-reload",
+                ])
+                if scenario == "shadowed":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse((root / "units/maestro.service").exists())
+                    self.assertFalse((root / "bin/maestro").exists())
+                    self.assertNotIn("user restart maestro.service", log)
+                    continue
+                if scenario == "failure":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual((root / "bin/maestro").read_text(), "old binary")
+                    self.assertEqual((root / "legacy.service").read_text(), "old system unit")
+                    self.assertFalse((root / "units/maestro.service").exists())
+                    self.assertIn("user disable maestro.service", log)
+                    self.assertIn("system enable maestro.service", log)
+                    self.assertIn("system start maestro.service", log)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((root / "bin/maestro").read_text(), "new binary")
+                unit = (root / "units/maestro.service").read_text()
+                self.assertIn("ConditionUser=workload\n", unit)
+                self.assertIn("WantedBy=default.target\n", unit)
+                self.assertNotIn("\nUser=", unit)
+                self.assertNotIn("\nGroup=", unit)
+                self.assertIn("user enable maestro.service", log)
+                self.assertIn("user restart maestro.service", log)
+                self.assertNotIn("system enable maestro.service", log)
+                if scenario == "migration":
+                    self.assertLess(log.index("system disable --now maestro.service"),
+                                    log.index("user restart maestro.service"))
+                    self.assertFalse((root / "legacy.service").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

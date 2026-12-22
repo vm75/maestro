@@ -385,15 +385,41 @@ The service supports the usual Entware init actions:
 process and is used by the installed `post-mount` and `firewall-start` hooks.
 
 
-## Guided native Linux backend setup
+## Native Linux installation and boot autostart
 
-The Linux release installer supports explicit backend preparation in addition to its minimal deployment mode:
+The Linux release installer always installs Maestro as a systemd user service
+for the selected non-root account, enables it under the user's `default.target`,
+starts it immediately and enables lingering so it starts at boot without an
+interactive login. It requires a functioning systemd/logind user manager and
+user D-Bus session (on Debian/Ubuntu, install `dbus-user-session` if missing).
+The root-owned unit is at `/etc/systemd/user/maestro.service`; it is restricted
+to the selected account and enabled only for that account. The binary and
+optional helper remain root-owned. An existing installer-managed system service
+for the same account is stopped and disabled, then removed after successful
+user-service activation. Foreign services or a different workload account are
+not overwritten.
+
+For a minimal install, omit `--backends all` from the example below. The installer
+also supports explicit backend preparation:
 
 ```bash
 sudo ./scripts/install-linux.sh --user YOUR_ACCOUNT --config /home/YOUR_ACCOUNT/.config/maestro/maestro.yaml --binary /absolute/path/maestro --initialize-config --backends all --dry-run
 ```
 
-Review the plan and repeat without `--dry-run` to apply. Select `podman,docker,virtualization,incus,samba,nfs` individually or `all`. Omitting `--backends` preserves the minimal deployment behavior. `--skip-packages` verifies existing native packages without upgrading them. On Ubuntu/Debian the installer refreshes APT and installs native packages; on Arch it performs a synchronized full upgrade. It adds required Docker, libvirt and Incus groups, starts their socket/service units, enables lingering and prepares the workload user's D-Bus socket before Maestro starts. No external repositories are added. Docker and Incus group membership confers broad host control. Samba/NFS publication and Incus initialization remain explicit. The helper is independently optional (`--with-helper --helper /absolute/path/maestro-admin`); root-owned grants still default to deny. Package, group and daemon changes are not rolled back after later failures.
+Review the plan and repeat without `--dry-run` to apply. Select `podman,docker,virtualization,incus,samba,nfs` individually or `all`. Omitting `--backends` preserves the minimal deployment behavior. `--skip-packages` verifies existing native packages without upgrading them. On Ubuntu/Debian the installer refreshes APT and installs native packages; on Arch it performs a synchronized full upgrade. It adds required Docker, libvirt and Incus groups, starts their socket/service units and prepares the workload user's D-Bus socket before Maestro starts. No external repositories are added. Docker and Incus group membership confers broad host control. Samba/NFS publication and Incus initialization remain explicit. The helper is independently optional (`--with-helper --helper /absolute/path/maestro-admin`); root-owned grants still default to deny. Package, group and daemon changes (including enabling lingering) are not rolled back after later failures.
+
+Run these commands as the workload account, not root:
+
+```sh
+systemctl --user status maestro.service
+systemctl --user restart maestro.service
+journalctl --user -u maestro.service -f
+```
+
+To stop Maestro and prevent its next boot start, run
+`systemctl --user disable --now maestro.service`. Lingering remains enabled
+because other user services may need it. The next installer run enables Maestro
+again.
 
 ### Restore a portable router backup
 

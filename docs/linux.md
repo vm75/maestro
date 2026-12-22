@@ -510,8 +510,10 @@ See [Phase 2 parity matrix](plans/proposed/server-man-phase2-parity-matrix.md).
 
 ### Systemd service privilege-boundary caveat
 
-The service is always installed under its existing non-root workload
-account. The optional, explicitly authorized `sudo -n` helper relies on
+The release installer enables and starts `maestro.service` in the selected
+non-root workload account's systemd user manager. Lingering is enabled by
+default so login is not required at boot. See [native Linux installation](installation.md#native-linux-installation-and-boot-autostart)
+for service control and existing system-service migration. The optional, explicitly authorized `sudo -n` helper relies on
 setuid privilege transition: a systemd service configured with
 `NoNewPrivileges=yes` or an empty `CapabilityBoundingSet` would prevent
 the authorized helper from performing root operations. The current
