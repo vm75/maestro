@@ -115,12 +115,15 @@ try {
   await evaluate('editNginxObject("domain","example.test","example.test")'); await wait('!!document.querySelector("#nginx-object-form")');
   await evaluate(`document.querySelector('#nginx-object-form [name=upstream]').value='http://127.0.0.1:8123'; nginxManageFromSite()`);
   await wait('!!document.querySelector("#nginx-settings-form")');
-  await evaluate(`document.getElementById('nginx-access-rows').insertAdjacentHTML('beforeend',nginxAccessCard()); const rows=document.querySelectorAll('[data-nginx-access]'), row=rows[rows.length-1]; row.querySelector('[data-access-name]').value='other'; row.querySelector('[data-access-allow]').value='127.0.0.2/32'; const f=document.getElementById('nginx-settings-form'); f.elements.http_mode.value='renewal_only'; f.elements.http_wan.value='external'; document.getElementById('editor-save').click()`);
+  await evaluate(`document.getElementById('nginx-access-rows').insertAdjacentHTML('beforeend',nginxAccessCard()); const rows=document.querySelectorAll('[data-nginx-access]'), row=rows[rows.length-1]; row.querySelector('[data-access-name]').value='other'; row.querySelector('[data-access-allow]').value='127.0.0.2/32'; const f=document.getElementById('nginx-settings-form'); f.elements.http_mode.value='renewal_only'; f.elements.http_wan.value='external'; f.elements.default_enable_large_upload.value='true'; f.elements.default_rewrite_to.value='/parent'; f.elements.__override_default_rewrite_to.checked=true; document.getElementById('editor-save').click()`);
   await wait('!!document.querySelector("#nginx-object-form") && document.getElementById("editor").open');
   assert.equal(await evaluate('document.querySelector("#nginx-object-form [name=upstream]").value'),'http://127.0.0.1:8123');
   assert.equal((await api('/nginx/settings')).http_access.mode,'renewal_only');
   assert.equal((await api('/nginx/settings')).http_access.externally_managed_wan,true);
   assert.equal(await evaluate('document.querySelector("#nginx-object-form [name=listener_profile]").value'),'internal');
+  assert.equal(await evaluate('document.querySelector("#nginx-object-form [name=enable_large_upload] option").textContent'),'Inherit (Yes)');
+  assert.equal(await evaluate('document.querySelector("#nginx-object-form [data-nginx-setting=large_upload_max_body_size]").hidden'),false);
+  assert.equal(await evaluate('document.querySelector("#nginx-object-form [name=rewrite_to]").placeholder'),'/parent');
   assert.equal(await evaluate('!!document.querySelector(\'#nginx-object-form [name=access_policy] option[value="other"]\')'),true);
   // Delay an older preview so it completes after the latest selection.
   await evaluate(`window.previewOriginalApi=api; window.slowPreviewStarted=false; api=async (path,options={})=>{const result=await previewOriginalApi(path,options); if(path==='/nginx/access-preview' && JSON.parse(options.body).settings.access_policy==='trusted') {window.slowPreviewStarted=true; await new Promise(resolve=>setTimeout(resolve,900));} return result;}; nginxScheduleAccessPreview(document.getElementById('nginx-object-form'))`);
@@ -143,7 +146,10 @@ try {
   const routes=editedSite.routes;
   assert.equal(routes[2].proxy_transport,'sse'); assert.equal(routes[2].cache_policy,'no_cache'); assert.deepEqual(routes[2].children,[{path:'/events/private',access_policy:'trusted'}]);
   await evaluate('editNginxObject("domain","example.test","example.test")'); await wait('!!document.querySelector("#nginx-object-form")');
-  await evaluate(`const f=document.getElementById('nginx-object-form'), root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2]; nginxAddNestedPath(root.querySelector('[data-add-child]'));`);
+  assert.equal(await evaluate("document.querySelector('[name=location_2_proxy_connect_timeout]').placeholder"),'300s','SSE location fallback');
+  assert.equal(await evaluate("document.querySelector('[name=location_3_proxy_session_timeout]').placeholder"),'300s','nested SSE fallback');
+  assert.equal(await evaluate("document.querySelector('[name=location_2_rewrite_to]').placeholder"),'','rewrite is local');
+  await evaluate(`const f=document.getElementById('nginx-object-form'), root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2]; const originalPrompt=window.prompt; window.prompt=()=>'/events/limited'; try{nginxAddNestedPath(root.querySelector('[data-add-child]'))}finally{window.prompt=originalPrompt}`);
   await evaluate(`const f=document.getElementById('nginx-object-form'), root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2], child=root.querySelector('[data-route-children]').lastElementChild;
     child.querySelector('[data-route-path]').value='/events/limited'; child.querySelector('[data-route-rate]').checked=true; child.querySelector('[data-route-zone]').value='wplogin'; child.querySelector('[data-route-burst]').value='0';
     f.elements.__override_spa_fallback.checked=false; nginxUpdateOverride(f.elements.__override_spa_fallback); nginxPathRulesChanged(f);`);
@@ -151,7 +157,9 @@ try {
   assert.equal(await evaluate("(()=>{const f=document.getElementById('nginx-object-form');return Object.hasOwn(nginxSiteSettings(f,f.nginxOriginalSettings,f.nginxFields),'spa_fallback')})()"),false,'reset explicit empty to inheritance');
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.querySelector('[data-block-path]').value='/internal'; f.querySelector('[data-quick-access]').value='trusted'; nginxAddBlockedPath(f);`);
   assert.deepEqual(await evaluate("JSON.parse(document.querySelector('#nginx-object-form [name=routes]').value).slice(-2).map(r=>[r.path,r.match,r.access_policy])"),[['/internal','exact','trusted'],['/internal/','prefix','trusted']]);
-  await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.disable_root.value='true'; f.elements.disable_root.dispatchEvent(new Event('change',{bubbles:true}))`);
+  await evaluate(`const f=document.getElementById('nginx-object-form');const before=f.elements.routes.value;nginxAddPathRule(f);if(f.elements.routes.value!==before)throw Error('blank advanced path changed routes');f.querySelector('[data-block-path]').value='/unfinished';f.elements.disable_root.value='true';f.elements.disable_root.dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('editor-save').click()`);
+  await wait('document.querySelector("[data-form-error]").textContent.includes("pending location path") && !document.querySelector("[data-nginx-path-controls]").hidden');
+  await evaluate(`const f=document.getElementById('nginx-object-form'),input=f.querySelector('[data-block-path]');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));`);
   await wait('document.querySelector("[data-nginx-path-controls]").hidden && !document.querySelector("[data-nginx-container-help]").hidden && !document.querySelector("[data-effective-access]").textContent.includes("Blocked:")');
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.disable_root.value='false'; f.elements.disable_root.dispatchEvent(new Event('change',{bubbles:true}))`);
   await wait('!document.querySelector("[data-nginx-path-controls]").hidden && document.querySelector("[data-effective-access]").textContent.includes("Blocked:")');
@@ -161,13 +169,17 @@ try {
   await evaluate(`const f=document.getElementById('nginx-object-form'),root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2];root.querySelector('[data-route-children]').lastElementChild.querySelector('[data-route-path]').value='/events/private';nginxPathRulesChanged(f);document.getElementById('editor-save').click()`);
   await wait('document.querySelector("[data-form-error]").textContent.includes("matching location already exists")');
   assert.ok(await evaluate('document.getElementById("editor").open'));
-  await evaluate(`const f=document.getElementById('nginx-object-form'),root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2];root.querySelector('[data-route-children]').lastElementChild.querySelector('[data-route-path]').value='/events/limited';nginxPathRulesChanged(f);document.getElementById('editor-save').click()`);
+  await evaluate(`const f=document.getElementById('nginx-object-form'),root=f.querySelectorAll('[data-simple-routes] > [data-path-rule]')[2],child=root.querySelector('[data-route-children]').lastElementChild;child.querySelector('[data-route-path]').value='/events/limited';root.querySelector('[data-route-rate]').checked=true;root.querySelector('[data-route-burst]').value='100001';nginxPathRulesChanged(f);root.querySelector('[data-route-rate]').checked=false;nginxPathRulesChanged(f);if(!root.querySelector('[data-route-burst]').disabled)throw Error('inactive burst must be disabled');document.getElementById('editor-save').click()`);
   await wait('!document.getElementById("editor").open');
   const saved=(await api('/nginx/objects/domain/example.test/example.test')).settings;
   assert.deepEqual(saved.routes[2].children.at(-1),{path:'/events/limited',match:'prefix',rate_limit:{zone:'wplogin',burst:0}});
   assert.equal(Object.hasOwn(saved,'spa_fallback'),false);assert.equal(saved.enable_large_upload,true);
   await evaluate('editNginxObject("domain","example.test","example.test")');await wait('!!document.querySelector("#nginx-object-form")');
   assert.ok(await evaluate('[...document.querySelectorAll("[data-route-path]")].some(el=>el.value==="/events/limited")'));
+  await evaluate('closeEditor(); nginxObjectEditor("subfolder")');await wait('document.querySelector("#nginx-object-form")?.nginxKind==="subfolder"');
+  await evaluate(`const f=document.getElementById('nginx-object-form');f.elements.domain.value='example.test';f.elements.name.value='app';f.elements.access_policy.value='public';f.elements.access_policy.dispatchEvent(new Event('change',{bubbles:true}))`);
+  await wait('document.querySelector("[data-effective-summary]").textContent.includes("Restricted")');
+  await evaluate('closeEditor(); editNginxObject("domain","example.test","example.test")');await wait('document.querySelector("#nginx-object-form")?.nginxKind==="domain"');
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   assert.ok(await evaluate('document.getElementById("editor").getBoundingClientRect().width <= innerWidth'));
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
