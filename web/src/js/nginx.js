@@ -610,11 +610,7 @@
         form.nginxGlobal=structuredClone(settings);form.nginxRouteName='default_routes';form.nginxInitialFields=nginxSnapshotFields(form);
         nginxRenderPathRules(form);
         nginxGlobalTab(form,tab);
-        form.addEventListener('invalid',event=>{
-          const pane=event.target.closest('[data-global-pane]');
-          if(pane)nginxGlobalTab(form,pane.dataset.globalPane);
-          for(let el=event.target.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
-        },true);
+        form.addEventListener('invalid',event=>nginxRevealControl(form,event.target),true);
         const update = event => {
           if(event?.target===form.elements.default_routes)nginxRenderPathRules(form);else nginxRefreshRouteInheritance(form);
           if(event?.target.matches('[data-access-name], [data-limit-name]'))nginxRefreshDraftPolicies(form);
@@ -733,19 +729,21 @@
     function nginxValidRoutePath(path){
       return typeof path==='string'&&path.startsWith('/')&&path.length<=1024&&!/[^\x21-\x7e]|[;{}#"']/.test(path);
     }
+    function nginxRevealControl(form,control){
+      const pane=control.closest('[data-global-pane]');if(pane)nginxGlobalTab(form,pane.dataset.globalPane);
+      const locations=control.closest('[data-nginx-path-controls]');if(locations)locations.hidden=false;
+      for(let el=control.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+    }
     function nginxValidateLocationDraft(form){
       const quick=form.querySelector('[data-block-path]');
       if(quick?.value.trim()){
-        const pane=quick.closest('[data-global-pane]');if(pane)nginxGlobalTab(form,pane.dataset.globalPane);
-        quick.closest('[data-nginx-path-controls]').hidden=false;
-        for(let el=quick.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
-        quick.focus();throw Error('Add or clear the pending location path before saving.');
+        nginxRevealControl(form,quick);quick.focus();throw Error('Add or clear the pending location path before saving.');
       }
       const container=form.querySelector('[data-simple-routes]');
       container?.querySelectorAll('[data-route-error]').forEach(error=>{error.hidden=true;error.textContent=''});
       function fail(row,message){
         const error=row?.querySelector(':scope > [data-route-error]');
-        if(error){error.textContent=message;error.hidden=false;for(let el=row.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true}
+        if(error){error.textContent=message;error.hidden=false;nginxRevealControl(form,error)}
         throw Error(message);
       }
       function visit(routes,rows,depth){
@@ -817,7 +815,7 @@
       if(!nginxValidRoutePath(path)){input.focus();return nginxSiteError(form,'Enter a valid application-relative path before adding an advanced match.');}
       const routes=nginxRouteData(form);
       if(routes.some(r=>r.path===path&&(r.match||'prefix')==='exact'))return nginxSiteError(form,'A matching location already exists: '+path);
-      routes.push({path,match:'exact'});nginxSetRoutes(form,routes);input.value='';nginxRenderPathRules(form);nginxSiteError(form,'');form.nginxUpdateFields?.();nginxPreviewRoutes(form);
+      routes.push({path,match:'exact'});nginxSetRoutes(form,routes);input.value='';nginxRenderPathRules(form);nginxSiteError(form,'');form.nginxUpdateFields?.();
     }
     function nginxAddBlockedPath(form) {
       try {
@@ -831,7 +829,7 @@
           if (existing && nginxSelectedAccess(existing) !== policy) throw new Error(`An access rule already exists for ${addition.path}; edit it instead of adding a conflicting block.`);
           if (!existing) routes.push(addition);
         }
-        nginxSetRoutes(form,routes); input.value=''; nginxRenderPathRules(form); nginxSiteError(form,''); form.nginxUpdateFields?.(); nginxPreviewRoutes(form);
+        nginxSetRoutes(form,routes); input.value=''; nginxRenderPathRules(form); nginxSiteError(form,''); form.nginxUpdateFields?.();
       } catch (error) { nginxSiteError(form,error.message); }
     }
     function nginxSiteSettings(form, original, fields) {
@@ -932,9 +930,7 @@
           if(!confirm('Change site type and discard this draft?')){event.target.value=kind;return}
           void nginxObjectEditor(next);
         });
-        form.addEventListener('invalid',event=>{
-          for(let el=event.target.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
-        },true);
+        form.addEventListener('invalid',event=>nginxRevealControl(form,event.target),true);
         form.querySelectorAll('.nginx-help-toggle').forEach(button => {
           button.dataset.helpId = button.getAttribute('aria-controls');
           button.setAttribute('aria-controls', 'nginx-help-modal');

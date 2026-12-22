@@ -13,7 +13,7 @@
   let accessName = $state('')
   let limitName = $state('')
   let error = $state('')
-  let pendingLocations = $state(false)
+  let pendingEdits = $state(false)
   let http = $state<HttpAccess>(clone(snapshot.http_access ?? {mode:'renewal_only',window_seconds:3600,listener_profile:'legacy',wan:null,externally_managed_wan:false}))
   let manageHttp = $state(snapshot.http_access !== undefined)
   let allowed = $state(snapshot.allowed_ips.join('\n'))
@@ -47,7 +47,7 @@
   function number(value:string) {return value.trim() ? Number(value) : 0}
   async function save() {
     error=''
-    if(pendingLocations){error='Apply or cancel pending default location edits or settings JSON before saving.';onSectionChange?.('policies');return}
+    if(pendingEdits){error='Apply or cancel pending default location edits or settings JSON before saving.';onSectionChange?.('policies');return}
     try {
       const next=clone(draft)
       next.allowed_ips=lines(allowed);next.free_subdomains=lines(suffixes)
@@ -126,7 +126,7 @@
     </details>
     <details><summary>Default site settings</summary>
       <p class="muted">Changing defaults affects all managed sites that inherit them.</p>
-      <NginxPolicyEditor bind:value={draft.site_defaults} global={draft} defaults {disabled} bind:pending={pendingLocations}/>
+      <NginxPolicyEditor bind:value={draft.site_defaults} global={draft} defaults {disabled} bind:pending={pendingEdits}/>
     </details>
     </div><div data-global-section="settings" hidden={section!=='settings'}><details><summary>Advanced global settings</summary>
       {#each sharedGroups as [title,keys]}<details><summary>{title}</summary><NginxFields fields={sharedFields.filter(f => keys.includes(f.key))} bind:value={draft.shared} {disabled}/></details>{/each}
@@ -136,7 +136,7 @@
     </div><p class="muted">Save validates the full configuration, regenerates managed sites, tests Nginx and reloads if running. Invalid changes are rolled back by the server.</p>
     {#if error}<p class="form-error" role="alert">{error}</p>{/if}
     <button type="submit">Save global settings</button>
-  </fieldset><button type="button" onclick={()=>{if(!pendingLocations||confirm('Discard pending location or settings JSON edits?'))onCancel()}}>Close editor</button>
+  </fieldset><button type="button" onclick={()=>{if(!pendingEdits||confirm('Discard pending location or settings JSON edits?'))onCancel()}}>Close editor</button>
 </form>
 <style>
   [hidden]{display:none!important}
