@@ -2,8 +2,8 @@
   import NginxFields from './NginxFields.svelte'
   import NginxLocations from './NginxLocations.svelte'
   import {accessNames,listenerNames,accessValue,setAccess,setField,policyFields,proxyActive,visiblePolicyFields,commonPolicyKeys,policyGroups,type GlobalSettings,type Settings} from './nginx-config'
-  let { value = $bindable({}), global, kind = 'domain', defaults = false, disabled = false }:
-    {value: Settings; global: GlobalSettings; kind?: string; defaults?: boolean; disabled?: boolean} = $props()
+  let { value = $bindable({}), global, kind = 'domain', defaults = false, disabled = false, pending = $bindable(false) }:
+    {value: Settings; global: GlobalSettings; kind?: string; defaults?: boolean; disabled?: boolean; pending?: boolean} = $props()
   const inherited = $derived(defaults ? {} : global.site_defaults)
   const proxy = $derived(defaults || proxyActive(kind,value,inherited))
   const fields = $derived((defaults ? policyFields : visiblePolicyFields(kind,value,inherited)).map(f => f.key === 'limit_policy' ? {...f, options:['default',...Object.keys(global.limit_policies)]} : f))
@@ -41,28 +41,28 @@
 
 </div>
 {#if !defaults && kind === 'domain'}
-  <label>Domain purpose<select {disabled} value={String(value.disable_root ?? '')} onchange={e=>value=setField(value,'disable_root',e.currentTarget.value===''?undefined:e.currentTarget.value==='true')}>
+  <label>Domain purpose<select disabled={disabled||pending} value={String(value.disable_root ?? '')} onchange={e=>value=setField(value,'disable_root',e.currentTarget.value===''?undefined:e.currentTarget.value==='true')}>
     <option value="">Inherit ({inherited.disable_root ?? true ? 'Subfolder container' : 'Root application'})</option>
-    <option value="false">Serve upstream at root</option><option value="true">Subfolder container only</option>
+    <option value="false">Reverse proxy</option><option value="true">Subfolder container only</option>
   </select></label>
 {/if}
 {#if proxy}
   <h3>Proxy capabilities</h3>
   <NginxFields fields={commonFields} bind:value {inherited} {disabled}/>
 {/if}
-{#if proxy}<details>
+<div hidden={!proxy}><details>
   <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + (displayedRoutes.length === 1 ? ' rule' : ' rules') : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
-  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} {disabled} onChange={setRoutes}/>
-  <button type="button" disabled={disabled} onclick={() => setRoutes(undefined)}>Inherit routes</button>
-  <button type="button" disabled={disabled} onclick={() => setRoutes([])}>Clear all routes</button>
+  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} {disabled} bind:pending onChange={setRoutes}/>
+  <button type="button" disabled={disabled||pending} onclick={() => setRoutes(undefined)}>Inherit routes</button>
+  <button type="button" disabled={disabled||pending} onclick={() => setRoutes([])}>Clear all routes</button>
   <details ontoggle={e => { if (e.currentTarget.open) routeText=JSON.stringify(value.routes ?? inherited.routes ?? [],null,2) }}>
     <summary>Expert route JSON (optional)</summary>
     <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled}></textarea>
-    <button type="button" disabled={disabled} onclick={editRoutes}>Apply route JSON to draft</button>
+    <button type="button" disabled={disabled||pending} onclick={editRoutes}>Apply route JSON to draft</button>
   </details>
   {#if routeError}<p class="form-error" role="alert">{routeError}</p>{/if}
-</details>{:else}<p class="muted">Domain container: root returns 404; configure an application on a subdomain or subfolder, or enable root proxying.</p>{/if}
+</details></div>{#if !proxy}<p class="muted">Domain container: root returns 404; configure an application on a subdomain or subfolder, or enable root proxying.</p>{/if}
 <details><summary>Advanced settings</summary>
   <details><summary>Network & listeners</summary><div class="policy-grid">
   {#if kind !== 'subfolder'}
@@ -90,7 +90,7 @@
 <details open={rawOpen} ontoggle={e => { if (e.currentTarget.open && !rawOpen) openRaw(); else if (!e.currentTarget.open) rawOpen=false }}>
   <summary>Advanced managed settings JSON</summary>
   <textarea aria-label="Managed settings JSON" bind:value={raw} rows="8" disabled={disabled}></textarea>
-  <button type="button" disabled={disabled} onclick={applyRaw}>Apply JSON to draft</button>
+  <button type="button" disabled={disabled||pending} onclick={applyRaw}>Apply JSON to draft</button>
   {#if rawError}<p class="form-error" role="alert">{rawError}</p>{/if}
 </details>
 </details>

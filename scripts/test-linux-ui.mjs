@@ -18,6 +18,7 @@ let rewrites=[{domain:'old.test',answer:'192.0.2.5'},{domain:'another.test',answ
 let certs=[], certLock={locked:false,status:'idle'}, httpAccess={state:'closed',names:[],wan_control:'external'};
 let wgAuthorized=false,wgRunning=false,wgPeers=[],wgRevision='1';
 const modules=['nginx','certificates','ban_shield','wol','adguard','wireguard'].map(id=>({id,availability:'ready',dependencies:[]}));
+let savedSite={settings:{},content:'',upstream:'http://127.0.0.1:9000',server_names:[]};
 const site={kind:'domain',domain:'example.test',name:'example.test',display_name:'example.test',managed:true,enabled:true,state:'live',port:8443,effective_access:{listener_profile:'legacy',access_policy:'legacy',https:[{address:'127.0.0.1',port:8443}],http:[],allowed_sources:['127.0.0.1/32'],routes:[]}};
 let global={shared:{},site_defaults:{disable_root:false,routes:[{path:'/admin',match:'exact',access_policy:'deny'}]},listener_profiles:{lab_listener:{https:[{address:'127.0.0.1',port:8444}],http:[],http_redirect:false}},access_policies:{lab_access:{allow:['192.0.2.0/24']}},limit_policies:{},allowed_ips:[],free_subdomains:[]};
 const tuning={ip_failures:5,subnet_failures:10,promote_after_banned_ips:2,reputation_repromote_after_offenses:1,score_retention_days:60,reputation_retention_days:365,subnet_promotion_window_days:60,subnet_ban_days:30,first_ban_days:1,second_ban_days:7,third_ban_days:30,max_ban_days:180};
@@ -48,7 +49,7 @@ const server=createServer(async(req,res)=>{
     if(key==='nginx/ingress-usage')return json(res,{});
     if(key==='nginx/logs')return json(res,[{path:'lab.log',size:2048}]);
     if(key==='nginx/logs/lab.log')return json(res,{content:Array.from({length:100},(_,i)=>'Test log line '+i).join('\n')});
-    if(key==='nginx/objects/domain/example.test/example.test')return json(res,{settings:{},content:'',upstream:'http://127.0.0.1:9000',server_names:[]});
+    if(key==='nginx/objects/domain/example.test/example.test'){if(method==='PUT'){savedSite={...savedSite,...body};return json(res,{message:'Site saved'});}return json(res,savedSite);}
     if(key==='nginx/access-preview') {
       const access=body.settings.access_policy || 'legacy';
       if(access==='public')await sleep(700);
@@ -163,6 +164,10 @@ try{
   await ev(`(()=>{const d=[...document.querySelectorAll('details')].find(el=>el.querySelector(':scope > summary')?.textContent.trim()==='Nested locations · 0'); const set=(label,value)=>{const control=[...d.querySelectorAll('label')].find(l=>l.textContent.trim().startsWith(label)).querySelector('input,select');control.value=value;control.dispatchEvent(new Event('input',{bubbles:true}));control.dispatchEvent(new Event('change',{bubbles:true}))};set('Path','/api/events');set('Location access rule','renamed_access'); d.querySelector('input[type=checkbox]').click();[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Add path rule').click();})()`);
   await click('Nested locations · 1');await click('Add path rule');
   await waitFor(()=>calls.some(c=>c.path.endsWith('/nginx/access-preview')&&c.body.settings.routes?.some(r=>r.path==='/api/'&&r.rate_limit?.zone==='wplogin'&&r.rate_limit?.burst===0&&r.children?.some(child=>child.path==='/api/events'&&child.match==='exact'))),'nested location and supplemental rate limit');
+  await field('Path','/unfinished');const siteWrites=calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length;
+  await click('Save site');await wait('document.body.innerText.includes("Apply or cancel pending location edits")');assert.equal(calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length,siteWrites);
+  await click('Cancel path edit');await click('Save site');await waitFor(()=>savedSite.settings.routes?.some(r=>r.path==='/api/'&&r.children?.some(c=>c.path==='/api/events')),'persist nested locations');
+  await click('Edit');await wait('document.body.innerText.includes("Edit site")');await click('Locations · 4 rules');assert.ok(await ev('document.body.innerText.includes("/api/")'),'saved locations reopened');
   await click('Logs');await click('Read log');await wait('document.body.innerText.includes("Test log line 99")');assert.ok(await ev('[...document.querySelectorAll("pre")].some(e=>e.textContent.includes("Test log line 99")&&e.scrollTop+e.clientHeight>=e.scrollHeight-2)'),'log scrolled to end');await click('Sites');await click('Setup guide');await wait('!!document.querySelector("dialog[open]")');await click('Close guide');
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await click('Open guide');await wait('!!document.querySelector("dialog[open]")');assert.ok(await ev('document.querySelector("dialog[open]").getBoundingClientRect().width<=window.innerWidth'),'guide fits mobile viewport');await click('Close guide');await call('Emulation.clearDeviceMetricsOverride');
   await click('Certificates');await click('Add certificate');assert.equal(await ev('Array.from(document.querySelectorAll("label")).find(l=>l.textContent.trim()==="Auto renew").querySelector("input").checked'),true);

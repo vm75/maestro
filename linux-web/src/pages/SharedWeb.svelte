@@ -122,6 +122,8 @@
   let siteUpstream = $state('')
   let editingSite = $state<Site | null>(null)
   let siteSettings = $state<Settings>({})
+  let pendingLocations = $state(false)
+  let editorGeneration = $state(0)
   let siteEnabled = $state(true)
   let siteServerNames = $state('')
   let siteContent = $state('')
@@ -151,14 +153,15 @@
     try {
       const detail = await request<{settings: Settings | null; content: string; upstream?: string; server_names: string[]}>('/api/shared/' + objectPath(site))
       previewController?.abort(); previewBusy = false
-      editingSite = site; siteEditorOpen = true; siteKind = site.kind; siteDomain = site.domain; siteName = site.name
+      pendingLocations=false; editorGeneration++; editingSite = site; siteEditorOpen = true; siteKind = site.kind; siteDomain = site.domain; siteName = site.name
       siteUpstream = detail.upstream || ''; customSite = !site.managed
       siteSettings = detail.settings || {}; preview = null; previewError = ''; siteContent = detail.content; siteServerNames = detail.server_names.join(' ')
     } catch (failure) { actionError = String(failure) }
     finally { busy = false }
   }
-  function resetSite() { editingSite = null; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
+  function resetSite() { pendingLocations=false; editorGeneration++; editingSite = null; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
   async function saveSite() {
+    if(pendingLocations){actionError='Apply or cancel pending location edits before saving the site.';return}
     try {
       const body = { ...(customSite ? {content: siteContent} : {settings: siteSettings}), upstream: siteUpstream.trim(), server_names: siteKind === 'subfolder' ? [] : siteServerNames.trim().split(/\s+/).filter(Boolean) }
       const saved = editingSite ? await mutate(objectPath(editingSite), 'PUT', body) :
@@ -266,16 +269,16 @@
         <details bind:this={siteEditor} bind:open={siteEditorOpen}><summary>{editingSite ? (allowWrites?'Edit site':'Inspect site') : 'Add site'}</summary>
           <button type="button" onclick={openReference}>Setup guide</button><button type="button" disabled={!settings} onclick={()=>configureGlobal(true)}>Global settings</button>
           <form onsubmit={event => { event.preventDefault(); void saveSite() }}><fieldset disabled={!allowWrites || busy}>
-            <label>Kind <select bind:value={siteKind} disabled={!!editingSite} onchange={event=>{if(event.currentTarget.value==='subfolder'){const next={...siteSettings};delete next.listener_profile;siteSettings=next}preview=null;previewController?.abort();previewBusy=false}}><option value="domain">Domain</option><option value="subdomain">Subdomain</option><option value="subfolder">Subfolder</option></select></label>
+            <label>Site type <select bind:value={siteKind} disabled={!!editingSite||pendingLocations} onchange={event=>{const next={...siteSettings};if(event.currentTarget.value==='domain')next.disable_root=false;else {delete next.disable_root;delete next.enable_subfolders;if(event.currentTarget.value==='subfolder')delete next.listener_profile}siteSettings=next;siteDomain='';siteName='';preview=null;previewController?.abort();previewBusy=false}}><option value="domain">Domain</option><option value="subdomain">Subdomain</option><option value="subfolder">Subfolder</option></select></label>
             {#if siteKind==='domain' || editingSite}<label>Domain <input bind:value={siteDomain} required disabled={!!editingSite} /></label>{:else}<label>Parent domain <select bind:value={siteDomain} required><option value="">Choose a domain</option>{#each sites.filter(s=>s.kind==='domain') as parent}<option value={parent.domain}>{parent.domain}{parent.enabled?'':' (disabled)'}</option>{/each}</select></label>{/if}
-            {#if siteKind !== 'domain'}<label>Name <input bind:value={siteName} required disabled={!!editingSite} /></label>{/if}
+            {#if siteKind !== 'domain'}<label>{siteKind==='subdomain'?'Subdomain name':'Subfolder name'} <input bind:value={siteName} required disabled={!!editingSite} placeholder={siteKind==='subdomain'?'photos':'photos'} /></label>{#if siteDomain && siteName}<p class="muted">Site: {siteKind==='subdomain'?siteName+'.'+siteDomain:siteDomain+'/'+siteName}</p>{/if}{/if}
             {#if customSite || proxyActive(siteKind,siteSettings,settings?.site_defaults ?? {})}<label>Upstream <input bind:value={siteUpstream} placeholder="http://127.0.0.1:8080" /></label>{/if}
             {#if siteKind!=='subfolder'}<details><summary>Hostname aliases (optional)</summary><label>Hostnames (space separated) <textarea rows="2" bind:value={siteServerNames}></textarea></label></details>{/if}
-            <details open={customSite}><summary>Expert configuration mode</summary><label><input type="checkbox" bind:checked={customSite} disabled={!!editingSite} /> Custom Nginx configuration</label></details>
+            <details open={customSite}><summary>Expert configuration mode</summary><label><input type="checkbox" bind:checked={customSite} disabled={!!editingSite||pendingLocations} /> Custom Nginx configuration</label></details>
             {#if customSite}<label>Configuration <textarea bind:value={siteContent} rows="8" required></textarea></label>
             {:else if settings}
-              {#key siteKind+'|'+(editingSite?.name ?? '')}
-                <NginxPolicyEditor bind:value={siteSettings} global={settings} kind={siteKind} disabled={busy || !allowWrites}/>
+              {#key editorGeneration+'|'+siteKind+'|'+(editingSite ? objectPath(editingSite) : '')}
+                <NginxPolicyEditor bind:value={siteSettings} global={settings} kind={siteKind} disabled={busy || !allowWrites} bind:pending={pendingLocations}/>
               {/key}
               {#if previewBusy}<p role="status">Resolving effective access…</p>{/if}
               {#if previewError}<p class="form-error">{previewError}</p>{/if}
