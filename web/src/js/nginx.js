@@ -681,7 +681,11 @@
     }
     function nginxRouteParentSettings(form){
       const global=form.nginxGlobal;
-      if(form.nginxRouteName!=='default_routes')return {...global.site_defaults,...nginxSiteSettings(form,form.nginxOriginalSettings,form.nginxFields)};
+      if(form.nginxRouteName!=='default_routes'){
+        const settings=nginxSiteSettings(form,form.nginxOriginalSettings,form.nginxFields),parent={...global.site_defaults,...settings};
+        if(Object.hasOwn(settings,'enable_lanonly')&&!Object.hasOwn(settings,'access_policy'))delete parent.access_policy;
+        return parent;
+      }
       const defaults=nginxMergeSettings(form,global.site_defaults,nginxPolicyFields,'default_');
       const access=form.elements.default_access_policy.value;
       if(access!==form.nginxInitialFields.default_access_policy){delete defaults.enable_lanonly;delete defaults.access_policy;if(access)defaults.access_policy=access}
@@ -706,7 +710,8 @@
       try{visit(container,nginxRouteData(form),nginxRouteParentSettings(form))}catch(error){/* Invalid JSON is reported by the route editor/save. */}
     }
     function nginxValidateLocationDraft(form){
-      if(form.querySelector('[data-block-path]')?.value.trim())throw Error('Add or clear the pending location path before saving.');
+      const quick=form.querySelector('[data-block-path]');
+      if(quick?.value.trim()){for(let el=quick.parentElement;el&&el!==form;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;quick.focus();throw Error('Add or clear the pending location path before saving.')}
       const container=form.querySelector('[data-simple-routes]');
       container?.querySelectorAll('[data-route-error]').forEach(error=>{error.hidden=true;error.textContent=''});
       function fail(row,message){

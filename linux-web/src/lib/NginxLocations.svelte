@@ -32,7 +32,7 @@
   function save(){
     if(childPending){error='Apply or cancel the nested location first.';return}
     const location=path.trim()
-    if(!location.startsWith('/') || /[\s;{}#"']/.test(location)){error='Enter an application-relative path starting with / (including for regex matches).';return}
+    if(!location.startsWith('/') || location.length>1024 || /[^\x21-\x7e]|[;{}#"']/.test(location)){error='Enter an application-relative path starting with / (including for regex matches).';return}
     let next: Settings={...draft,path:location,match}
     if(editing!==null && routes[editing] && access===accessValue(routes[editing])) {
       // Retain an unchanged legacy access flag.
@@ -44,6 +44,7 @@
     const base=location.replace(/[/]+$/,'')
     const additions=editing===null && includeSubpaths && match==='exact' && base ? [{...next,path:base},{...next,path:base+'/',match:'prefix'}] : [next]
     const remaining=routes.filter((_,i)=>i!==editing)
+    if(remaining.length+additions.length>128){error='At most 128 locations are allowed at each level.';return}
     if(additions.some(addition=>remaining.some(route=>route.path===addition.path&&(route.match||'prefix')===addition.match))){error='A matching location already exists. Edit it instead.';return}
     onChange(editing===null?[...routes,...additions]:routes.map((route,i)=>i===editing?next:route));reset()
   }

@@ -148,7 +148,7 @@
     finally { busy = false }
   }
   async function editSite(site: Site) {
-    if (busy) return
+    if (busy || (pendingLocations && !confirm('Discard pending location edits and open another site?'))) return
     actionError = ''; busy = true
     try {
       const detail = await request<{settings: Settings | null; content: string; upstream?: string; server_names: string[]}>('/api/shared/' + objectPath(site))
@@ -159,7 +159,7 @@
     } catch (failure) { actionError = String(failure) }
     finally { busy = false }
   }
-  function resetSite() { pendingLocations=false; editorGeneration++; editingSite = null; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
+  function resetSite() { pendingLocations=false; editorGeneration++; editingSite = null; siteKind='subdomain'; siteDomain = ''; siteName = ''; siteUpstream = ''; siteSettings = {}; siteEnabled = true; preview = null; previewError = ''; previewController?.abort(); previewBusy = false; siteContent = ''; siteServerNames = ''; customSite = false }
   async function saveSite() {
     if(pendingLocations){actionError='Apply or cancel pending location edits before saving the site.';return}
     try {
@@ -271,7 +271,7 @@
           <form onsubmit={event => { event.preventDefault(); void saveSite() }}><fieldset disabled={!allowWrites || busy}>
             <label>Site type <select bind:value={siteKind} disabled={!!editingSite||pendingLocations} onchange={event=>{const next={...siteSettings};if(event.currentTarget.value==='domain')next.disable_root=false;else {delete next.disable_root;delete next.enable_subfolders;if(event.currentTarget.value==='subfolder')delete next.listener_profile}siteSettings=next;siteDomain='';siteName='';preview=null;previewController?.abort();previewBusy=false}}><option value="domain">Domain</option><option value="subdomain">Subdomain</option><option value="subfolder">Subfolder</option></select></label>
             {#if siteKind==='domain' || editingSite}<label>Domain <input bind:value={siteDomain} required disabled={!!editingSite} /></label>{:else}<label>Parent domain <select bind:value={siteDomain} required><option value="">Choose a domain</option>{#each sites.filter(s=>s.kind==='domain') as parent}<option value={parent.domain}>{parent.domain}{parent.enabled?'':' (disabled)'}</option>{/each}</select></label>{/if}
-            {#if siteKind !== 'domain'}<label>{siteKind==='subdomain'?'Subdomain name':'Subfolder name'} <input bind:value={siteName} required disabled={!!editingSite} placeholder={siteKind==='subdomain'?'photos':'photos'} /></label>{#if siteDomain && siteName}<p class="muted">Site: {siteKind==='subdomain'?siteName+'.'+siteDomain:siteDomain+'/'+siteName}</p>{/if}{/if}
+            {#if siteKind !== 'domain'}<label>{siteKind==='subdomain'?'Subdomain name':'Subfolder name'} <input bind:value={siteName} required disabled={!!editingSite} placeholder="photos" /></label>{#if siteDomain && siteName}<p class="muted">Site: {siteKind==='subdomain'?siteName+'.'+siteDomain:siteDomain+'/'+siteName}</p>{/if}{/if}
             {#if customSite || proxyActive(siteKind,siteSettings,settings?.site_defaults ?? {})}<label>Upstream <input bind:value={siteUpstream} placeholder="http://127.0.0.1:8080" /></label>{/if}
             {#if siteKind!=='subfolder'}<details><summary>Hostname aliases (optional)</summary><label>Hostnames (space separated) <textarea rows="2" bind:value={siteServerNames}></textarea></label></details>{/if}
             <details open={customSite}><summary>Expert configuration mode</summary><label><input type="checkbox" bind:checked={customSite} disabled={!!editingSite||pendingLocations} /> Custom Nginx configuration</label></details>
@@ -292,7 +292,7 @@
             {:else}<p class="form-error">Load global settings before editing managed sites.</p>{/if}
             {#if !editingSite}<label><input type="checkbox" bind:checked={siteEnabled}/> Enable after creating</label>{/if}
             {#if allowWrites}<button type="submit" disabled={busy || (!customSite && !settings)}>Save site</button>{/if}</fieldset>
-            <button type="button" onclick={()=>{resetSite();siteEditorOpen=false}} disabled={busy}>Close editor</button>
+            <button type="button" onclick={()=>{if(!pendingLocations||confirm('Discard pending location edits?')){resetSite();siteEditorOpen=false}}} disabled={busy}>Close editor</button>
           </form>
         </details>
       {/if}

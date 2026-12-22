@@ -44,12 +44,13 @@ const server=createServer(async(req,res)=>{
     if(path==='/api/shared/modules') return json(res,{platform:'linux',modules});
     const key=path.replace('/api/shared/','');
     if(key==='nginx/status')return json(res,{running:true,config_path:'/tmp/nginx.conf',root_dir:'/tmp'});
-    if(key==='nginx/sites')return json(res,[site,{...site,kind:'subfolder',name:'child',display_name:'example.test/child'}]);
+    if(key==='nginx/sites')return json(res,[site,{...site,kind:'subfolder',name:'child',display_name:'example.test/child'},{...site,domain:'other.test',name:'other.test',display_name:'other.test'},{...site,domain:'other.test',kind:'subfolder',name:'child',display_name:'other.test/child'}]);
     if(key==='nginx/settings'){if(method==='PUT')global=body;return json(res,global);}
     if(key==='nginx/ingress-usage')return json(res,{});
     if(key==='nginx/logs')return json(res,[{path:'lab.log',size:2048}]);
     if(key==='nginx/logs/lab.log')return json(res,{content:Array.from({length:100},(_,i)=>'Test log line '+i).join('\n')});
     if(key==='nginx/objects/domain/example.test/example.test'){if(method==='PUT'){savedSite={...savedSite,...body};return json(res,{message:'Site saved'});}return json(res,savedSite);}
+    if(/^nginx\/objects\/subfolder\/(example|other)\.test\/child$/.test(key))return json(res,{settings:{},content:'',upstream:'http://127.0.0.1:9000',server_names:[]});
     if(key==='nginx/access-preview') {
       const access=body.settings.access_policy || 'legacy';
       if(access==='public')await sleep(700);
@@ -168,6 +169,16 @@ try{
   await click('Save site');await wait('document.body.innerText.includes("Apply or cancel pending location edits")');assert.equal(calls.filter(c=>c.path.endsWith('/nginx/objects/domain/example.test/example.test')&&c.method==='PUT').length,siteWrites);
   await click('Cancel path edit');await click('Save site');await waitFor(()=>savedSite.settings.routes?.some(r=>r.path==='/api/'&&r.children?.some(c=>c.path==='/api/events')),'persist nested locations');
   await click('Edit');await wait('document.body.innerText.includes("Edit site")');await click('Locations · 4 rules');assert.ok(await ev('document.body.innerText.includes("/api/")'),'saved locations reopened');
+  const editRow=async name=>waitFor(()=>ev('(()=>{const row=[...document.querySelectorAll("tbody tr")].find(r=>r.querySelector("td strong")?.textContent.trim()==='+JSON.stringify(name)+');const button=[...row?.querySelectorAll("button")||[]].find(b=>b.textContent.trim()==="Edit"&&!b.disabled);if(!button)return false;button.click();return true})()'),'edit '+name);
+  await editRow('example.test/child');await wait('[...document.querySelectorAll("label")].some(l=>l.textContent.trim()==="Domain"&&l.querySelector("input")?.value==="example.test"&&document.body.innerText.includes("Subfolder name"))');
+  await click('Locations · 1 rule');await field('Path','/stale');
+  await editRow('other.test/child');await wait('[...document.querySelectorAll("label")].some(l=>l.textContent.trim()==="Domain"&&l.querySelector("input")?.value==="other.test")');
+  await click('Locations · 1 rule');assert.ok(await ev('![...document.querySelectorAll("input")].some(i=>i.value==="/stale")'),'same-name subfolder must not inherit pending draft');
+  await click('Close editor');await click('Add site');await field('Site type','domain');
+  assert.equal(await ev('[...document.querySelectorAll("label")].find(l=>l.textContent.startsWith("Domain purpose")).querySelector("select").value'),'false');
+  await field('Site type','subdomain');await field('Parent domain','example.test');await field('Subdomain name','photos');await wait('document.body.innerText.includes("Site: photos.example.test")');
+  await field('Site type','subfolder');await field('Parent domain','example.test');await field('Subfolder name','photos');await wait('document.body.innerText.includes("Site: example.test/photos")');
+  await click('Close editor');await editRow('example.test');await wait('document.body.innerText.includes("Edit site")');
   await click('Logs');await click('Read log');await wait('document.body.innerText.includes("Test log line 99")');assert.ok(await ev('[...document.querySelectorAll("pre")].some(e=>e.textContent.includes("Test log line 99")&&e.scrollTop+e.clientHeight>=e.scrollHeight-2)'),'log scrolled to end');await click('Sites');await click('Setup guide');await wait('!!document.querySelector("dialog[open]")');await click('Close guide');
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await click('Open guide');await wait('!!document.querySelector("dialog[open]")');assert.ok(await ev('document.querySelector("dialog[open]").getBoundingClientRect().width<=window.innerWidth'),'guide fits mobile viewport');await click('Close guide');await call('Emulation.clearDeviceMetricsOverride');
   await click('Certificates');await click('Add certificate');assert.equal(await ev('Array.from(document.querySelectorAll("label")).find(l=>l.textContent.trim()==="Auto renew").querySelector("input").checked'),true);

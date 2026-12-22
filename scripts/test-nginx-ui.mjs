@@ -98,6 +98,14 @@ try {
   assert.equal(await evaluate("document.querySelector('#nginx-object-form [data-quick-access]').value"),'deny');
   assert.deepEqual(await evaluate("[...document.querySelector('#nginx-object-form [name=site_kind]').options].map(o=>o.value)"),['domain','subdomain','subfolder']);
   assert.equal(await evaluate("document.querySelector('#nginx-object-form [name=disable_root]').value"),'false','new domain starts as reverse proxy');
+  await evaluate('window.confirm=()=>true; const f=document.getElementById("nginx-object-form");f.elements.site_kind.value="subdomain";f.elements.site_kind.dispatchEvent(new Event("change",{bubbles:true}))');
+  await wait('document.querySelector("#nginx-object-form")?.nginxKind==="subdomain"');
+  assert.ok(await evaluate('!!document.querySelector("#nginx-object-form select[name=domain]")'));
+  await evaluate('const f=document.getElementById("nginx-object-form");f.elements.site_kind.value="subfolder";f.elements.site_kind.dispatchEvent(new Event("change",{bubbles:true}))');
+  await wait('document.querySelector("#nginx-object-form")?.nginxKind==="subfolder"');
+  assert.ok(await evaluate('!!document.querySelector("#nginx-object-form [data-listener-inherited]")'));
+  await evaluate('const f=document.getElementById("nginx-object-form");f.elements.site_kind.value="domain";f.elements.site_kind.dispatchEvent(new Event("change",{bubbles:true}))');
+  await wait('document.querySelector("#nginx-object-form")?.nginxKind==="domain"');
   assert.ok(await evaluate("document.querySelectorAll('#nginx-object-form [data-policy-group]').length >= 6"));
   await evaluate(`const f=document.getElementById('nginx-object-form'); f.elements.domain.value='example.test'; f.elements.disable_root.value='false'; f.elements.upstream.value='http://127.0.0.1:9'; f.elements.listener_profile.value='internal'; f.elements.access_policy.value='trusted'; f.querySelector('[data-block-path]').value='/admin'; nginxAddBlockedPath(f); document.getElementById('editor-save').click()`);
   await wait('!document.getElementById("editor").open');

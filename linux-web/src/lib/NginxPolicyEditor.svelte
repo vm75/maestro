@@ -9,13 +9,17 @@
   const fields = $derived((defaults ? policyFields : visiblePolicyFields(kind,value,inherited)).map(f => f.key === 'limit_policy' ? {...f, options:['default',...Object.keys(global.limit_policies)]} : f))
   const commonFields = $derived(fields.filter(f => commonPolicyKeys.includes(f.key)))
   let routeText = $state('')
+  let routeBaseline = $state('')
+  let locationPending = $state(false)
+  const routeJsonPending = $derived(routeText!==routeBaseline)
+  $effect(()=>{pending=locationPending||routeJsonPending})
   let routeError = $state('')
   let rawOpen = $state(false)
   let raw = $state('')
   let rawError = $state('')
   const routes = $derived(Array.isArray(value.routes) ? value.routes as Settings[] : [])
   const displayedRoutes = $derived(value.routes === undefined && Array.isArray(inherited.routes) ? inherited.routes as Settings[] : routes)
-  function setRoutes(next: Settings[] | undefined) { value = setField(value,'routes',next); routeText = next === undefined ? '' : JSON.stringify(next,null,2); routeError = '' }
+  function setRoutes(next: Settings[] | undefined) { value = setField(value,'routes',next); routeText = next === undefined ? '' : JSON.stringify(next,null,2); routeBaseline=routeText; routeError = '' }
   function editRoutes() {
     try {
       const parsed: unknown = JSON.parse(routeText)
@@ -28,7 +32,7 @@
     try {
       const parsed: unknown = JSON.parse(raw)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Settings must be an object')
-      value = parsed as Settings; rawOpen = false; rawError = ''; routeText = JSON.stringify(value.routes ?? [],null,2)
+      value = parsed as Settings; rawOpen = false; rawError = ''; routeText = JSON.stringify(value.routes ?? [],null,2); routeBaseline=routeText
     } catch(e) { rawError = String(e) }
   }
 </script>
@@ -53,13 +57,14 @@
 <div hidden={!proxy}><details>
   <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + (displayedRoutes.length === 1 ? ' rule' : ' rules') : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
-  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} {disabled} bind:pending onChange={setRoutes}/>
+  <NginxLocations routes={displayedRoutes} inherited={{...inherited,...value}} {global} disabled={disabled||routeJsonPending} bind:pending={locationPending} onChange={setRoutes}/>
   <button type="button" disabled={disabled||pending} onclick={() => setRoutes(undefined)}>Inherit routes</button>
   <button type="button" disabled={disabled||pending} onclick={() => setRoutes([])}>Clear all routes</button>
-  <details ontoggle={e => { if (e.currentTarget.open) routeText=JSON.stringify(value.routes ?? inherited.routes ?? [],null,2) }}>
+  <details ontoggle={e => { if (e.currentTarget.open && !routeJsonPending) {routeText=JSON.stringify(value.routes ?? inherited.routes ?? [],null,2);routeBaseline=routeText} }}>
     <summary>Expert route JSON (optional)</summary>
-    <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled}></textarea>
-    <button type="button" disabled={disabled||pending} onclick={editRoutes}>Apply route JSON to draft</button>
+    <textarea aria-label="Route policies JSON" bind:value={routeText} rows="8" disabled={disabled||locationPending}></textarea>
+    <button type="button" disabled={disabled||locationPending} onclick={editRoutes}>Apply route JSON to draft</button>
+     {#if routeJsonPending}<button type="button" disabled={disabled} onclick={()=>{routeText=routeBaseline;routeError=''}}>Cancel route JSON edit</button><p class="muted">Apply or cancel the route JSON before saving.</p>{/if}
   </details>
   {#if routeError}<p class="form-error" role="alert">{routeError}</p>{/if}
 </details></div>{#if !proxy}<p class="muted">Domain container: root returns 404; configure an application on a subdomain or subfolder, or enable root proxying.</p>{/if}
