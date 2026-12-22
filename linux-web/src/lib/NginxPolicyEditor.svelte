@@ -77,7 +77,7 @@
   <NginxFields fields={commonFields} bind:value {inherited} {disabled}/>
 {/if}
 {#if proxy}<details>
-  <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + ' rules' : 'No overrides'}</summary>
+  <summary>Locations · {displayedRoutes.length ? displayedRoutes.length + (displayedRoutes.length === 1 ? ' rule' : ' rules') : 'No overrides'}</summary>
   <p class="muted">{value.routes === undefined ? 'Inheriting default routes (editing creates an override)' : routes.length + ' explicit route policies'}. Child rules cannot loosen parent access restrictions.</p>
   {#each displayedRoutes as route,i}
     <div class="route-row"><code>{String(route.path ?? '')}</code> · {String(route.match ?? 'prefix')} · {accessValue(route) || 'inherit'}
@@ -89,7 +89,7 @@
   <div class="policy-grid">
     <label>Path <input bind:value={path} placeholder="/admin" disabled={disabled}/></label>
     <label>Match <select bind:value={match} disabled={disabled}><option value="prefix">Prefix (includes subpaths)</option><option value="exact">Exact</option><option value="regex">Regex</option><option value="regex_i">Case-insensitive regex</option></select></label>
-    <label>Access policy <select bind:value={access} disabled={disabled}><option value="">Inherit parent access</option>{#each accessNames(global) as name}<option value={name}>{name}</option>{/each}</select></label>
+    <label>Location access rule <select bind:value={access} disabled={disabled}><option value="">Inherit parent access</option>{#each accessNames(global) as name}<option value={name}>{name}</option>{/each}</select></label>
   </div>
   {#if editingRoute === null && match === 'exact'}<label class="route-row"><input type="checkbox" bind:checked={includeSubpaths} {disabled}/> Include subpaths</label>{/if}
   {#if access !== 'deny'}<details><summary>Override location settings</summary>
