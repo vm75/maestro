@@ -1,14 +1,12 @@
 """Integration coverage for route policies and reviewed healthcheck log suppression."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import re
 import shutil
 import signal
 import socket
-import ssl
 import subprocess
 import tempfile
 import threading
@@ -17,6 +15,8 @@ import yaml
 import unittest
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, StrictUndefined
+
+from loopback_https import LoopbackHTTPSConnection
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_SNIPPETS = {
@@ -202,8 +202,8 @@ def fixture(empty_filter=False, limits=False):
 
 
 def request(port, path, host='policy.example.test', method='GET', ua='TestClient', source='127.0.0.1', headers=None):
-    connection = http.client.HTTPSConnection('127.0.0.1', port, timeout=3,
-        source_address=(source, 0), context=ssl._create_unverified_context())
+    connection = LoopbackHTTPSConnection(host, port, timeout=3,
+        source_address=(source, 0))
     try:
         connection.request(method, path, headers=dict({'Host': host, 'User-Agent': ua}, **(headers or {})))
         response = connection.getresponse()

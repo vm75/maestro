@@ -1,12 +1,10 @@
 """Run with Python + Jinja2, nginx and openssl; all outputs stay in /tmp."""
-import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import itertools
 from pathlib import Path
 import re
 import shutil
 import socket
-import ssl
 import subprocess
 import tempfile
 import threading
@@ -14,6 +12,8 @@ import time
 import unittest
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, StrictUndefined, UndefinedError
+
+from loopback_https import LoopbackHTTPSConnection
 
 ROOT = Path(__file__).resolve().parents[1]
 FLAGS = (
@@ -424,9 +424,7 @@ class Templates(unittest.TestCase):
                                          (f'app-{index}.example.test', ''),
                                          (f'root-{index}.example.test', '/app')):
                         with self.subTest(host=host, prefix=prefix):
-                            connection = http.client.HTTPSConnection(
-                                '127.0.0.1', https_port, timeout=3,
-                                context=ssl._create_unverified_context(),
+                            connection = LoopbackHTTPSConnection(host, https_port, timeout=3,
                             )
                             try:
                                 connection.request('GET', prefix + '/hello?x=1', headers={'Host': host})
@@ -448,8 +446,7 @@ class Templates(unittest.TestCase):
                 for host, prefix in (('feature-root-7.example.test', ''),
                                      ('feature-app-7.example.test', ''),
                                      ('feature-root-7.example.test', '/app')):
-                    connection = http.client.HTTPSConnection(
-                        '127.0.0.1', https_port, timeout=3, context=ssl._create_unverified_context(),
+                    connection = LoopbackHTTPSConnection(host, https_port, timeout=3,
                     )
                     try:
                         for path, cache in (('/sw.js?v=1', 'no-store'),
