@@ -12,7 +12,7 @@ Maestro coordinates your installed Entware tools. The modular feature registry
 organizes the UI into Dashboard, Services, Web, Security, and Network groups;
 existing feature URLs and API calls remain compatible.
 
-[Install](#install-on-your-router) · [Try locally](#try-it-locally) · [Documentation](#documentation) · [Releases](https://github.com/vm75/maestro/releases)
+[Install on a router](#install-on-your-router) · [Install on Linux](#install-on-linux) · [Try locally](#try-it-locally) · [Documentation](#documentation) · [Releases](https://github.com/vm75/maestro/releases)
 
 ## Features
 
@@ -74,7 +74,7 @@ On an existing router install, `/opt/bin/maestro upgrade` checks the latest
 stable GitHub release, verifies its IPK checksum, and attempts `opkg install`.
 It creates a backup first; use `--no-backup` to skip it.
 Use `--download-only` to stage a verified package under `/tmp` and print a
-manual install command. Upgrade is unavailable in Linux and test modes.
+manual install command.
 
 Toolbox builds and publishes custom Entware packages separately. On a live
 router, list compatible tools and install the latest or a specific version:
@@ -100,6 +100,13 @@ Create a backup separately with `maestro backup`; see
 
 See [installation](docs/installation.md) for verified download commands, source
 builds, installer options, and service control.
+
+## Install on Linux
+
+The x86-64 Linux release includes the web UI and runs on systemd hosts without a
+Rust or Node installation. Install as your user for a private service, or run
+the installer with sudo to install Maestro and its system helper. Both modes
+support automatic updates and `maestro upgrade`. See [Linux release installation](docs/installation.md#install-from-a-linux-release).
 
 ## Try it locally
 

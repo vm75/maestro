@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,33 @@ use crate::{platforms::admin, state::AppState};
 const TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_UNITS: usize = 4096;
+
+pub(crate) fn quadlet_generator_available() -> bool {
+    generator_available(
+        "podman-user-generator",
+        [
+            "/run/systemd/user-generators",
+            "/etc/systemd/user-generators",
+            "/usr/local/lib/systemd/user-generators",
+            "/usr/lib/systemd/user-generators",
+            "/lib/systemd/user-generators",
+        ],
+    )
+}
+
+fn generator_available(
+    name: &str,
+    directories: impl IntoIterator<Item = impl AsRef<Path>>,
+) -> bool {
+    // The first entry wins, including masks such as an empty file or /dev/null.
+    directories
+        .into_iter()
+        .map(|directory| directory.as_ref().join(name))
+        .find(|path| path.symlink_metadata().is_ok())
+        .is_some_and(|path| {
+            crate::command::executable(&path) && path.metadata().is_ok_and(|info| info.len() != 0)
+        })
+}
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -505,6 +532,26 @@ pub fn valid_unit(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quadlet_requires_an_executable_unmasked_user_generator() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let override_dir = tempfile::tempdir().unwrap();
+        let vendor_dir = tempfile::tempdir().unwrap();
+        let name = "podman-user-generator";
+        let available = || generator_available(name, [override_dir.path(), vendor_dir.path()]);
+        let vendor = vendor_dir.path().join(name);
+        assert!(!available());
+        fs::write(&vendor, "#!/bin/false\n").unwrap();
+        assert!(!available());
+        fs::set_permissions(&vendor, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(available());
+        let mask = override_dir.path().join(name);
+        fs::File::create(&mask).unwrap();
+        fs::set_permissions(&mask, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!available());
+    }
 
     #[test]
     fn inventory_preserves_installed_only_and_loaded_only_units() {

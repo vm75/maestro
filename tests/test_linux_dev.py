@@ -25,7 +25,10 @@ class LinuxDevTest(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.root / "commands.jsonl"
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", COMMAND_LOG=str(self.log))
+        self.env.update(HOME=str(self.root / "home"), XDG_CONFIG_HOME=str(self.root / "config"))
         self.program("sudo")
+        self.program("systemctl")
+        self.program("podman", "print('true')")
 
     def program(self, name, body=""):
         path = self.bin / name
@@ -38,10 +41,20 @@ class LinuxDevTest(unittest.TestCase):
         path.chmod(0o755)
 
     def run_shell(self, commands, success=True):
+        tool_discovery = """
+command() {
+    if [[ "$1" == -v && ( "${2:-}" == mise || "${2:-}" == uv ) &&
+          ! -x "$fixture_bin/$2" ]]; then
+        return 1
+    fi
+    builtin command "$@"
+}
+"""
         result = subprocess.run(
             ["bash", "-c", f"source {shlex.quote(str(SCRIPT))}\n"
              f"repo_root={shlex.quote(str(self.root))}\n"
-             'tools_dir="$repo_root/.dev-tools"\n' + commands],
+             f"fixture_bin={shlex.quote(str(self.bin))}\n"
+             'tools_dir="$repo_root/.dev-tools"\n' + tool_discovery + commands],
             env=self.env, capture_output=True, text=True,
         )
         if success:
@@ -53,16 +66,26 @@ class LinuxDevTest(unittest.TestCase):
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def install_packages(self, distro):
+    def install_packages(self, distro, available=True):
         os_release = self.root / "os-release"
         os_release.write_text(distro)
-        return self.run_shell(f"install_system_dependencies {shlex.quote(str(os_release))}")
+        probe = 'printf "Package: %s\\n" "$2"' if available else 'return 1'
+        return self.run_shell(f'apt-cache() {{ {probe}; }}\ninstall_system_dependencies {shlex.quote(str(os_release))}')
+
+    def test_ubuntu_bootstrap_without_optional_podman_packages(self):
+        self.install_packages("ID=ubuntu\nVERSION_ID=22.04\n", available=False)
+        install = self.commands()[-1]
+        self.assertIn("podman", install)
+        self.assertNotIn("aardvark-dns", install)
+        self.assertNotIn("netavark", install)
+        self.assertNotIn("passt", install)
 
     def test_arch_packages_and_no_partial_database_refresh(self):
         self.install_packages("ID=arch\n")
         command, = self.commands()
         self.assertEqual(command[:4], ["sudo", "pacman", "-S", "--needed"])
-        for package in ("base-devel", "python-jinja", "python-yaml", "nodejs", "npm", "iproute2", "iputils"):
+        for package in ("base-devel", "python-jinja", "python-yaml", "nodejs", "npm", "iproute2", "iputils",
+                        "podman", "fuse-overlayfs", "netavark", "aardvark-dns", "passt"):
             self.assertIn(package, command)
 
     def test_debian_packages(self):
@@ -70,7 +93,9 @@ class LinuxDevTest(unittest.TestCase):
         update, install = self.commands()
         self.assertEqual(update, ["sudo", "apt-get", "update"])
         self.assertEqual(install[:4], ["sudo", "apt-get", "install", "--no-install-recommends"])
-        for package in ("build-essential", "python3-jinja2", "python3-yaml", "libssl-dev", "nodejs", "npm"):
+        for package in ("build-essential", "python3-jinja2", "python3-yaml", "libssl-dev", "nodejs", "npm",
+                        "podman", "fuse-overlayfs", "netavark", "aardvark-dns",
+                        "dbus-user-session", "uidmap", "passt", "slirp4netns"):
             self.assertIn(package, install)
 
     def test_family_detection_and_managed_tool_preference(self):
@@ -176,17 +201,36 @@ class LinuxDevTest(unittest.TestCase):
         self.assertLess(packages, toolchains)
         self.assertLess(toolchains, setup)
         self.assertLess(setup, npm)
+        self.assertTrue((self.root / "config/containers/systemd/maestro").is_dir())
+
+    def test_wsl_prepares_private_quadlet_directory_and_enables_development_override(self):
+        self.program("uname", "print('6.6.87.2-microsoft-standard-WSL2')")
+        units = self.root / "config/containers/systemd/maestro"
+        for _ in range(2):
+            self.run_shell('prepare_linux_quadlet\n[[ $MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT == 1 ]]')
+        self.assertEqual(units.stat().st_mode & 0o777, 0o700)
+        existing = units / "maestro-app-example.container"
+        existing.write_text("[Container]\nImage=localhost/example\n")
+        self.run_shell('prepare_linux_quadlet\n[[ ! -v MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT ]]')
+        self.assertEqual(existing.read_text(), "[Container]\nImage=localhost/example\n")
+        existing.write_text("[Container]\nImage=localhost/example\n[Quadlet]\nDefaultDependencies=false\n")
+        self.run_shell('prepare_linux_quadlet\n[[ $MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT == 1 ]]')
+
+    def test_native_linux_preserves_default_quadlet_dependencies(self):
+        self.program("uname", "print('6.12.0-native')")
+        self.run_shell('prepare_linux_quadlet\n[[ ! -v MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT ]]')
 
     def test_node_version_boundaries(self):
         # Use real Node, if installed, to evaluate the exact Vite version check.
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node is not installed")
         for version, accepted in [("18.20.0", False), ("20.18.0", False), ("20.19.0", True),
                                   ("22.11.0", False), ("22.12.0", True), ("24.0.0", True)]:
-            self.program("node", "os.execv('/usr/bin/node', ['node', '-e', "
+            self.program("node", f"os.execv({node!r}, ['node', '-e', "
                          + repr(f"Object.defineProperty(process.versions, 'node', {{value: '{version}'}}); ")
                          + " + sys.argv[2]])")
             self.program("npm")
-            if not Path("/usr/bin/node").exists():
-                self.skipTest("Node is not installed")
             self.run_shell("check_node", success=accepted)
 
     def test_run_builds_ui_then_uses_mise_rust(self):
@@ -200,6 +244,7 @@ class LinuxDevTest(unittest.TestCase):
         self.assertEqual(serve[:6], ["mise", "exec", "rust@stable", "--", "cargo", "run"])
         self.assertIn("linux-ui", serve)
         self.assertNotIn("--test-mode", serve)
+        self.assertTrue((self.root / "config/containers/systemd/maestro").is_dir())
 
     def test_debug_ui_task_uses_managed_node_without_starting_server(self):
         self.program("id", "print('1000')")
@@ -291,8 +336,8 @@ class GuidedLinuxInstallerTest(unittest.TestCase):
             os_release.write_text(f"ID={distribution}\n")
             block = block.replace("/etc/os-release", shlex.quote(str(os_release)))
             return subprocess.run(
-                ["bash", "-c", 'set -eu\nbackends=$1\nhelper_mode=$2\nlinger=0\n'
-                 + block + '\nprintf "%s\\n" "$manager" "${packages[*]}" "${groups[*]}" "${units[*]}" "$linger"\n',
+                ["bash", "-c", 'set -eu\nbackends=$1\nhelper_mode=$2\n'
+                 + block + '\nprintf "%s\\n" "$manager" "${packages[*]}" "${groups[*]}" "${units[*]}"\n',
                  "planner", backends, helper],
                 capture_output=True, text=True,
             )
@@ -303,14 +348,13 @@ class GuidedLinuxInstallerTest(unittest.TestCase):
     def test_debian_all_backends(self):
         result = self.plan("all", "debian", "install")
         self.assertEqual(result.returncode, 0, result.stderr)
-        manager, packages, groups, units, linger = result.stdout.splitlines()
+        manager, packages, groups, units = result.stdout.splitlines()
         self.assertEqual(manager, "apt")
         self.assertTrue({"dbus-user-session", "sudo", "podman", "docker-cli",
                          "incus", "libvirt-daemon-system", "samba", "nfs-kernel-server"}
                         .issubset(packages.split()))
         self.assertEqual(set(groups.split()), {"docker", "libvirt", "incus-admin"})
         self.assertEqual(set(units.split()), {"docker.socket", "docker.service", "libvirtd.socket", "incus.socket"})
-        self.assertEqual(linger, "1")
 
     def test_ubuntu_docker_and_arch_podman(self):
         ubuntu = self.plan("docker", "ubuntu")
@@ -328,7 +372,7 @@ class GuidedLinuxInstallerTest(unittest.TestCase):
             self.assertNotEqual(self.plan(backends, distribution).returncode, 0)
         minimal = self.plan("none", "fedora")
         self.assertEqual(minimal.returncode, 0, minimal.stderr)
-        self.assertEqual(minimal.stdout.splitlines(), ["none", "", "", "", "0"])
+        self.assertEqual(minimal.stdout.splitlines(), ["none", "", "", ""])
 
 
 
@@ -337,15 +381,16 @@ class LinuxInstallerServiceTest(unittest.TestCase):
 
     def test_user_service_activation_and_rollback(self):
         installer = SCRIPT.with_name("install-linux.sh")
-        for scenario in ("fresh", "upgrade", "migration", "failure", "shadowed"):
+        upgrades = ("helper-upgrade", "helper-removed", "helper-revoked", "upgrade-not-ready")
+        for scenario in ("fresh", "upgrade", "migration", "failure", "shadowed", "helper-failure", *upgrades):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 (root / "bin").mkdir()
                 (root / "units").mkdir()
                 (root / "release").write_text("new binary")
-                if scenario in ("upgrade", "migration", "failure"):
+                if scenario in ("upgrade", "migration", "failure", "helper-failure", *upgrades):
                     (root / "bin/maestro").write_text("old binary")
-                if scenario == "upgrade":
+                if scenario in ("upgrade", *upgrades):
                     (root / "units/maestro.service").write_text("old user unit")
                 if scenario in ("migration", "failure"):
                     (root / "legacy.service").write_text("old system unit")
@@ -361,6 +406,20 @@ binary="$LAB/release"
 service="$LAB/units/maestro.service"
 legacy_service="$LAB/legacy.service"
 log="$LAB/commands"
+if [[ "$SCENARIO" == helper-* || "$SCENARIO" == upgrade-not-ready ]]; then
+  staged_helper="$LAB/bin/next"
+  installed_helper="$LAB/bin/maestro-admin"
+  rule="$LAB/units/maestro.sudoers"
+  printf 'new helper' > "$staged_helper"
+  if [[ "$SCENARIO" != helper-removed ]]; then printf 'old helper' > "$installed_helper"; fi
+  if [[ "$SCENARIO" != helper-removed && "$SCENARIO" != helper-revoked ]]; then printf 'old rule' > "$rule"; fi
+  if [[ "$SCENARIO" == helper-failure ]]; then
+    staged_rule="$LAB/units/next-rule"
+    printf 'new rule' > "$staged_rule"
+  else
+    upgrade=1
+  fi
+fi
 loginctl() { echo "loginctl $*" >> "$log"; }
 systemctl() {
   echo "system $*" >> "$log"
@@ -371,11 +430,17 @@ user_systemctl() {
   case "$1" in
     show)
       case "$SCENARIO" in
-        upgrade) echo "$service" ;;
+        upgrade|helper-upgrade|helper-removed|helper-revoked|upgrade-not-ready) echo "$service" ;;
         shadowed) echo /home/workload/.config/systemd/user/maestro.service ;;
       esac ;;
-    is-enabled|is-active) [[ "$SCENARIO" == upgrade || "$1" == is-active && -e "$service" && "$SCENARIO" != failure ]] ;;
-    restart) [[ "$SCENARIO" != failure ]] ;;
+    is-enabled|is-active) [[ "$SCENARIO" == upgrade || ${upgrade:-0} == 1 || "$1" == is-active && -e "$service" && "$SCENARIO" != failure ]] ;;
+    restart)
+      if [[ "$SCENARIO" == upgrade-not-ready ]]; then
+        # Emulate systemd waiting for a readiness notification that never arrives.
+        ! grep -qx 'Type=notify' "$service"
+      else
+        [[ "$SCENARIO" != failure && "$SCENARIO" != helper-failure ]]
+      fi ;;
     *) return 0 ;;
   esac
 }
@@ -390,20 +455,31 @@ install_maestro_service
                     text=True, capture_output=True,
                 )
                 log = (root / "commands").read_text().splitlines()
-                self.assertEqual(log[:3], [
-                    "loginctl enable-linger workload",
-                    "system start user@1234.service",
-                    "user daemon-reload",
-                ])
+                if scenario in upgrades:
+                    self.assertEqual(log[0], "user daemon-reload")
+                    self.assertNotIn("loginctl enable-linger workload", log)
+                else:
+                    self.assertEqual(log[:3], [
+                        "loginctl enable-linger workload",
+                        "system start user@1234.service",
+                        "user daemon-reload",
+                    ])
                 if scenario == "shadowed":
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse((root / "units/maestro.service").exists())
                     self.assertFalse((root / "bin/maestro").exists())
                     self.assertNotIn("user restart maestro.service", log)
                     continue
-                if scenario == "failure":
+                if scenario in ("failure", "helper-failure", "upgrade-not-ready"):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual((root / "bin/maestro").read_text(), "old binary")
+                    if scenario in ("helper-failure", "upgrade-not-ready"):
+                        self.assertEqual((root / "bin/maestro-admin").read_text(), "old helper")
+                        self.assertEqual((root / "units/maestro.sudoers").read_text(), "old rule")
+                        if scenario == "upgrade-not-ready":
+                            self.assertEqual((root / "units/maestro.service").read_text(), "old user unit")
+                            self.assertIn("user start maestro.service", log)
+                        continue
                     self.assertEqual((root / "legacy.service").read_text(), "old system unit")
                     self.assertFalse((root / "units/maestro.service").exists())
                     self.assertIn("user disable maestro.service", log)
@@ -415,17 +491,179 @@ install_maestro_service
                 unit = (root / "units/maestro.service").read_text()
                 self.assertIn("ConditionUser=workload\n", unit)
                 self.assertIn("WantedBy=default.target\n", unit)
+                self.assertIn("Type=notify\n", unit)
+                self.assertIn("NotifyAccess=main\n", unit)
                 self.assertIn("Environment=XDG_RUNTIME_DIR=/run/user/1234\n", unit)
                 self.assertIn("Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1234/bus\n", unit)
                 self.assertNotIn("\nUser=", unit)
                 self.assertNotIn("\nGroup=", unit)
-                self.assertIn("user enable maestro.service", log)
+                if scenario in upgrades:
+                    self.assertNotIn("user enable maestro.service", log)
+                    if scenario == "helper-removed":
+                        self.assertFalse((root / "bin/maestro-admin").exists())
+                    else:
+                        self.assertEqual((root / "bin/maestro-admin").read_text(), "new helper")
+                    if scenario == "helper-upgrade":
+                        self.assertEqual((root / "units/maestro.sudoers").read_text(), "old rule")
+                    else:
+                        self.assertFalse((root / "units/maestro.sudoers").exists())
+                else:
+                    self.assertIn("user enable maestro.service", log)
                 self.assertIn("user restart maestro.service", log)
                 self.assertNotIn("system enable maestro.service", log)
                 if scenario == "migration":
                     self.assertLess(log.index("system disable --now maestro.service"),
                                     log.index("user restart maestro.service"))
                     self.assertFalse((root / "legacy.service").exists())
+
+
+class LinuxReleaseInstallerTest(unittest.TestCase):
+    @unittest.skipIf(os.getuid() == 0, "The personal installer requires a non-root account")
+    def test_personal_install_and_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = root / "assets"
+            assets.mkdir()
+            home = root / "home"
+            home.mkdir()
+            unit = home / "custom-config/systemd/user/maestro.service"
+            binary = home / ".local/bin/maestro"
+            daemon_asset = assets / "maestro-x86_64-unknown-linux-musl-linux-ui"
+            local_installer = assets / "maestro-install-linux-local.sh"
+            shutil.copyfile(SCRIPT.with_name("install-linux.sh"), local_installer)
+            bootstrap = root / "bash-env"
+            bootstrap.write_text(r'''
+id() {
+    if [[ "$1" == -un ]]; then echo maestro-release-fixture; else command id "$1"; fi
+}
+getent() {
+    printf '%s:x:%s:%s::%s:/bin/bash\n' "$2" "$(id -u)" "$(id -g)" "$LAB/home"
+}
+env() {
+    if [[ "$1" == -u && "${6:-}" == env ]]; then
+        shift 5
+        "$@"
+    elif [[ "$1" == -u && "${4:-}" == env ]]; then
+        shift 3
+        "$@"
+    elif [[ "$1" == XDG_RUNTIME_DIR=* && "$3" == systemctl ]]; then
+        shift 2
+        "$@"
+    else
+        command env "$@"
+    fi
+}
+curl() {
+    local output= url=${!#}
+    while (($#)); do
+        if [[ "$1" == -o ]]; then output=$2; fi
+        shift
+    done
+    printf 'download %s\n' "$url" >> "$LAB/log"
+    if [[ "$url" == */latest ]]; then
+        printf 'https://github.com/vm75/maestro/releases/tag/v%s' "$VERSION"
+    else
+        cp -- "$LAB/assets/${url##*/}" "$output"
+    fi
+}
+systemctl() {
+    printf 'systemctl %s\n' "$*" >> "$LAB/log"
+    [[ "$1" == --user ]] || return 1
+    case "$2" in
+        show)
+            if [[ "$4" == ActiveState ]]; then
+                if [[ -e "$LAB/active" ]]; then echo active; else echo inactive; fi
+                return
+            fi
+            local unit=$LAB/home/custom-config/systemd/user/maestro.service
+            if [[ -f "$unit" ]]; then printf '%s\n' "$unit"; fi ;;
+        is-enabled|is-active) [[ -e "$LAB/active" ]] ;;
+        restart)
+            if [[ -e "$LAB/interrupt-restart" ]]; then
+                rm -f "$LAB/active" "$LAB/interrupt-restart"
+                exit 75
+            fi
+            touch "$LAB/active" ;;
+    esac
+}
+''')
+
+            def checksum(path):
+                path.with_name(path.name + ".sha256").write_text(
+                    f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                )
+
+            def run(version, *flags, corrupt=False):
+                daemon_asset.write_text(f"""#!/usr/bin/env bash
+set -eu
+if [[ "$1" == --version ]]; then echo 'maestro {version}'; exit 0; fi
+if [[ "$3" == init-linux-config && "$#" == 3 ]]; then
+    mkdir -p -- "$(dirname -- "$2")"
+    printf 'version: 1\\n' > "$2"
+fi
+""")
+                checksum(daemon_asset)
+                if corrupt:
+                    with daemon_asset.open("a") as artifact:
+                        artifact.write("# changed after checksum\n")
+                (root / "log").write_text("")
+                return subprocess.run(
+                    ["bash", str(SCRIPT.with_name("install-linux-release.sh")), *flags],
+                    env=dict(os.environ, LAB=directory, BASH_ENV=str(bootstrap), VERSION=version,
+                             XDG_CONFIG_HOME=str(home / "custom-config")),
+                    text=True, capture_output=True,
+                )
+
+            checksum(local_installer)
+            unit.parent.mkdir(parents=True)
+            timer = unit.with_name("maestro-update.timer")
+            timer.write_text("# Existing custom timer\n")
+            conflict = run("1.2.3")
+            self.assertIn("Refusing to replace another unit", conflict.stderr)
+            self.assertFalse(binary.exists())
+            self.assertFalse(unit.exists())
+            self.assertFalse(unit.with_name("maestro-update.service").exists())
+            timer.unlink()
+            initial = run("1.2.3")
+            self.assertEqual(initial.returncode, 0, initial.stderr)
+            self.assertIn(f"ExecStart={binary} --config ", unit.read_text())
+            update_unit = unit.with_name("maestro-update.service").read_text()
+            self.assertIn(f"ExecStart={home}/.local/libexec/maestro-update --update ", update_unit)
+            self.assertTrue(os.access(home / ".local/libexec/maestro-update", os.X_OK))
+            self.assertIn("systemctl --user enable --now maestro-update.timer", (root / "log").read_text())
+            self.assertNotIn("maestro-admin", (root / "log").read_text())
+
+            (root / "active").unlink()
+            updated = run("1.10.0", "--update")
+            self.assertEqual(updated.returncode, 0, updated.stderr)
+            self.assertIn("maestro 1.10.0", binary.read_text())
+            update_log = (root / "log").read_text()
+            self.assertNotIn("restart maestro.service", update_log)
+            self.assertNotIn("enable maestro.service", update_log)
+            self.assertNotIn("maestro-admin", update_log)
+
+            current = run("1.10.0", "--update")
+            self.assertEqual(current.returncode, 0, current.stderr)
+            self.assertNotIn("/download/", (root / "log").read_text())
+            downgrade = run("1.9.0", "--update")
+            self.assertNotEqual(downgrade.returncode, 0)
+            self.assertNotIn("/download/", (root / "log").read_text())
+            damaged = run("1.11.0", "--update", corrupt=True)
+            self.assertIn("Checksum mismatch", damaged.stderr)
+            self.assertNotEqual(damaged.returncode, 0)
+            self.assertIn("maestro 1.10.0", binary.read_text())
+
+            (root / "active").touch()
+            (root / "interrupt-restart").touch()
+            interrupted = run("1.11.0", "--update")
+            self.assertEqual(interrupted.returncode, 75, interrupted.stderr)
+            self.assertFalse((root / "active").exists())
+            self.assertIn("maestro 1.11.0", binary.read_text())
+            retry = run("1.11.0", "--update")
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertIn("restart maestro.service", (root / "log").read_text())
+            self.assertTrue((root / "active").exists())
+            self.assertFalse((home / ".local/libexec/maestro-release-pending-restart").exists())
 
 
 if __name__ == "__main__":

@@ -6,38 +6,29 @@
   import { invokeTool, startJob, type Job, type Discovery, type Status } from '../lib/api'
   import type { ShareDefinition } from '../lib/managed'
   let { allowWrites, discovery, status }: { allowWrites: boolean; discovery: Discovery; status: Status } = $props()
-  interface ServerStatus { available: boolean; discoveryAvailable?: boolean; setupRequired?: boolean }
   interface ShareItem { id: string; definition: ShareDefinition; configuration: string; issues: { message: string; remedy: string; code?: string }[] }
   const canPublish = $derived(allowWrites && discovery.permissions?.shareWrites?.status === 'ready')
-  const canSetup = $derived(canPublish && discovery.permissions?.packageWrites.status === 'ready')
+  const protocols = $derived((['samba', 'nfs'] as const).filter(protocol => discovery.dependencies[protocol]))
   let shares = $state<ShareItem[]>([])
-  let servers = $state<Record<string, ServerStatus>>({})
   let editor = $state<{ id: string } | null>(null)
   let error = $state('')
   let feedback = $state('')
   let loading = $state(false)
   let activeJob = $state<string | null>(null)
   let pending = $state<ShareItem | null>(null)
-  let setupPending = $state(false)
-  let changeNotify = $state(true)
   let sambaUsername = $state('')
-  let protocol = $state('samba')
   let controller: AbortController | undefined
   let stopped = false
 
-  const neededProtocols = ['samba', 'nfs']
   async function load() {
     controller?.abort(); controller = new AbortController()
     const signal = controller.signal
     loading = true; error = ''
     try {
-      const result = await invokeTool<{ shares: ShareItem[]; servers?: Record<string, ServerStatus>; sambaUsername?: string }>('managed_shares', {}, signal)
+      const result = await invokeTool<{ shares: ShareItem[]; sambaUsername?: string }>('managed_shares', {}, signal)
       if (!stopped && !signal.aborted) {
         shares = result.shares
         sambaUsername = result.sambaUsername ?? ''
-        if (result.servers) servers = result.servers
-        const native = await invokeTool<{backends: {protocol: string; available: boolean; setupRequired: boolean}[]}>('shares_list', {}, signal)
-        if (!stopped && !signal.aborted) servers = Object.fromEntries(native.backends.map(b => [b.protocol, b]))
       }
     }
     catch (e) { if (!signal.aborted) error = e instanceof Error ? e.message : 'Could not read file shares' }
@@ -45,16 +36,10 @@
   }
   async function publish() {
     const share = pending
-    if (!share || !canPublish) return
+    if (!share || !canPublish || !protocols.some(protocol => protocol === share.definition.protocol)) return
     pending = null
     try { const job = await startJob('managed_share_publish', { share: share.id, published: !share.definition.enabled, confirm: true }); activeJob = job.id; feedback = 'Share publication change started.' }
     catch (e) { error = e instanceof Error ? e.message : 'Could not change publication' }
-  }
-  async function setup() {
-    setupPending = false
-    if (!canSetup) return
-    try { const job = await startJob('shares_setup', { protocol, confirm: true, changeNotify }); activeJob = job.id; feedback = 'Host share-server setup started.' }
-    catch (e) { error = e instanceof Error ? e.message : 'Could not start host setup' }
   }
   onMount(() => {
     const finished = (e: Event) => {
@@ -77,50 +62,26 @@
 </script>
 
 <div class="shares-toolbar">
-  <button class="primary" disabled={!allowWrites || activeJob !== null} onclick={() => { editor = { id: '' } }}>Define file share</button>
+  {#if protocols.length}
+    <button class="primary" disabled={!allowWrites || activeJob !== null} onclick={() => { editor = { id: '' } }}>Define file share</button>
+  {/if}
   <button disabled={loading} onclick={load}>{loading ? 'Reading…' : 'Refresh shares'}</button>
+  <a href="#dependencies">Manage dependencies</a>
 </div>
 
 {#if error}<div class="notice error" role="alert"><p>{error}</p><button onclick={load}>Retry</button></div>{/if}
 {#if feedback}<div class="job-feedback" role="status">{feedback}</div>{/if}
 
-{#if Object.keys(servers).length > 0}
-  <section class="panel host-server-card">
-    <h2>Host share server</h2>
-    <p>
-      {#if protocol === 'samba' && servers.samba?.available && !servers.samba?.setupRequired && servers.samba?.discoveryAvailable === false}
-        Samba is available, but the WS-Discovery server service could not be found. Install or repair the <code>wsdd</code> server so Windows can discover shares in Network.
-      {:else}
-        Set up the native server before saving an enabled share. This prepares the Samba managed include or NFS export directory. Installing the privileged helper only authorizes this operation.
-      {/if}
-    </p>
-    <div class="host-server-controls">
-      <label class="protocol-select">
-        <span>Server protocol</span>
-        <select bind:value={protocol}>
-          {#each neededProtocols as p}
-            <option value={p}>{p === 'samba' ? 'Samba' : 'NFS'}</option>
-          {/each}
-        </select>
-      </label>
-      {#if protocol === 'samba'}
-        <label><input type="checkbox" bind:checked={changeNotify} /> Notify clients of filesystem changes (all Samba shares)</label>
-      {/if}
-      <button disabled={!canSetup || activeJob !== null} onclick={() => { setupPending = true }}>
-        {protocol === 'samba' && servers.samba?.available && !servers.samba?.setupRequired && servers.samba?.discoveryAvailable === false ? 'Install wsdd…' : 'Set up server…'}
-      </button>
-    </div>
-  </section>
+{#if protocols.length && !canPublish}<p class="policy-note">{discovery.permissions?.shareWrites?.reason ?? "Native share publication requires authorized helper grants."}</p>{/if}
+{#if protocols.includes('samba')}
+  <p class="resource-hint intro-hint">Authenticated Samba shares use the Linux account running Maestro{sambaUsername ? ` (${sambaUsername})` : ''}. Use the Samba account password form below to set its password.</p>
 {/if}
-
-{#if !canPublish}<p class="policy-note">{discovery.permissions?.shareWrites?.reason ?? "Native share publication requires authorized helper grants."}</p>{/if}
-<p class="resource-hint intro-hint">Authenticated Samba shares use the Linux account running Maestro{ sambaUsername ? ` (${sambaUsername})` : '' }. Use the Samba account password form below to set its password. Host packages, daemon setup and directory permissions are managed separately.</p>
 
 {#if editor}
   <div class="modal-backdrop" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) editor = null }}>
     <div class="modal-card">
       {#key editor.id}
-        <DefinitionEditor kind="share" resourceID={editor.id} onClose={() => { editor = null }} onSaved={(id) => { editor = null; activeJob = id; feedback = 'Share definition save started. Follow Activity for validation and publication.' }} />
+        <DefinitionEditor kind="share" resourceID={editor.id} shareProtocols={protocols} onClose={() => { editor = null }} onSaved={(id) => { editor = null; activeJob = id; feedback = 'Share definition save started. Follow Activity for validation and publication.' }} />
       {/key}
     </div>
   </div>
@@ -129,8 +90,7 @@
 {#if !shares.length && !loading}
   <section class="panel empty-state">
     <h2>No configured file shares</h2>
-    <p>Add directory storage in Configuration, then define a Samba or NFS share.</p>
-    <button class="primary" disabled={!allowWrites} onclick={() => { editor = { id: '' } }}>Define file share</button>
+    <p>{protocols.length ? 'Use an existing directory or add directory storage in Configuration.' : 'Install Samba or NFS in Dependencies to create a share.'}</p>
   </section>
 {/if}
 
@@ -166,19 +126,20 @@
           </ul>
         {/if}
 
-        <div class="share-card-actions">
-          <button disabled={!allowWrites || activeJob !== null} onclick={() => { editor = { id: share.id } }}>Edit share</button>
-          <button disabled={!canPublish || activeJob !== null} onclick={() => { pending = share }}>
-            {share.definition.enabled ? 'Unpublish share' : 'Publish share'}
-          </button>
-        </div>
+        {#if protocols.some(protocol => protocol === share.definition.protocol)}
+          <div class="share-card-actions">
+            <button disabled={!allowWrites || activeJob !== null} onclick={() => { editor = { id: share.id } }}>Edit share</button>
+            <button disabled={!canPublish || activeJob !== null} onclick={() => { pending = share }}>
+              {share.definition.enabled ? 'Unpublish share' : 'Publish share'}
+            </button>
+          </div>
+        {/if}
       </section>
     {/each}
   </div>
 {/if}
 
 <ConfirmDialog open={pending !== null} title={pending ? `${pending.definition.enabled ? 'Unpublish' : 'Publish'}: ${pending.id}` : ''} description="Update the authoritative share publication setting. Shared data and host daemon enablement are preserved. Existing clients may keep prior settings until reconnecting." label="Apply publication" busy={activeJob !== null} onConfirm={publish} onClose={() => { pending = null }} />
-<ConfirmDialog open={setupPending} title="Set up server" description="Install native server packages, prepare owned include/export setup, and enable/start the host server. Existing configuration and shared data are preserved. Credentials, firewall and directory permissions remain explicit administrator setup." label="Set up server" busy={activeJob !== null} onConfirm={setup} onClose={() => { setupPending = false }} />
 
 <style>
   .shares-toolbar {
@@ -187,26 +148,6 @@
     align-items: center;
     margin-bottom: 24px;
     flex-wrap: wrap;
-  }
-  .host-server-card {
-    margin-bottom: 16px;
-  }
-  .host-server-card h2 {
-    font-size: 17px;
-    margin-bottom: 6px;
-  }
-  .host-server-controls {
-    display: flex;
-    align-items: flex-end;
-    gap: 14px;
-    margin-top: 16px;
-    flex-wrap: wrap;
-  }
-  .protocol-select {
-    display: grid;
-    gap: 6px;
-    min-width: 160px;
-    margin-bottom: 0;
   }
   .intro-hint {
     margin: 8px 0 24px;
@@ -290,4 +231,6 @@
   }
 </style>
 
-<NativeShares {status} {discovery} nativeOnly />
+{#if protocols.length}
+  {#key protocols.join(',')}<NativeShares {status} {discovery} nativeOnly />{/key}
+{/if}

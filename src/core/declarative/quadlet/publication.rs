@@ -1,8 +1,4 @@
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs::File, path::PathBuf};
 
 use anyhow::{Result, ensure};
 use rustix::io::Errno;
@@ -18,6 +14,7 @@ pub struct QuadletArtifacts {
     pub(super) directory: PathBuf,
     pub(super) storage_base: PathBuf,
     pub(super) private_base: PathBuf,
+    skip_network_wait: bool,
 }
 
 impl QuadletArtifacts {
@@ -30,6 +27,7 @@ impl QuadletArtifacts {
             directory,
             private_base: storage_base.clone(),
             storage_base,
+            skip_network_wait: false,
         })
     }
 
@@ -42,19 +40,55 @@ impl QuadletArtifacts {
         Ok(self)
     }
 
+    pub(crate) fn with_development_network_wait_disabled(mut self, disabled: bool) -> Self {
+        self.skip_network_wait = disabled;
+        self
+    }
+
+    pub(crate) fn directory_ready(&self) -> bool {
+        store::open_directory(&self.directory).is_ok()
+    }
+
+    pub(super) fn render(
+        &self,
+        config: &Config,
+        id: &str,
+        fingerprint: &str,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut files = render_quadlet_at(
+            config,
+            id,
+            &self.storage_base,
+            &self.private_base,
+            fingerprint,
+        )?;
+        let override_section = "\n[Quadlet]\nDefaultDependencies=false\n";
+        let existing_mode = store::open_directory(&self.directory)
+            .ok()
+            .and_then(|directory| {
+                files.keys().find_map(|name| {
+                    let bytes = read(&directory, name).ok().flatten()?;
+                    let header = format!("{}\n# resource=service/{id}\n", super::HEADER);
+                    bytes
+                        .starts_with(header.as_bytes())
+                        .then(|| bytes.ends_with(override_section.as_bytes()))
+                })
+            });
+        if existing_mode.unwrap_or(self.skip_network_wait) {
+            for body in files.values_mut() {
+                body.push_str(override_section);
+            }
+        }
+        Ok(files)
+    }
+
     pub fn observe(
         &self,
         change: &Change,
         previous: &Config,
         desired: &Config,
     ) -> Result<ObservedResource> {
-        let transition = Transition::new(
-            change,
-            previous,
-            desired,
-            &self.storage_base,
-            &self.private_base,
-        )?;
+        let transition = Transition::new(change, previous, desired, self)?;
         transition.observe(&store::open_directory(&self.directory)?)
     }
 
@@ -62,13 +96,7 @@ impl QuadletArtifacts {
     /// A crash during a multi-file update can leave a mixed state. The caller
     /// retains its journal and must reconcile that state before retrying.
     pub fn publish(&self, change: &Change, previous: &Config, desired: &Config) -> Result<()> {
-        let transition = Transition::new(
-            change,
-            previous,
-            desired,
-            &self.storage_base,
-            &self.private_base,
-        )?;
+        let transition = Transition::new(change, previous, desired, self)?;
         let directory = store::open_directory(&self.directory)?;
         let directory = store::LockedDirectory::try_acquire(directory)?;
         ensure!(
@@ -114,8 +142,7 @@ impl Transition {
         change: &Change,
         previous: &Config,
         desired: &Config,
-        root: &Path,
-        private_base: &Path,
+        artifacts: &QuadletArtifacts,
     ) -> Result<Self> {
         let id = change.resource.strip_prefix("service/").unwrap_or_default();
         ensure!(
@@ -123,7 +150,7 @@ impl Transition {
             "resource is not a Quadlet application"
         );
         let render = |config, fingerprint: Option<&str>| match fingerprint {
-            Some(fingerprint) => render_quadlet_at(config, id, root, private_base, fingerprint),
+            Some(fingerprint) => artifacts.render(config, id, fingerprint),
             None => Ok(BTreeMap::new()),
         };
         let before = render(previous, change.before.as_deref())?;
@@ -192,6 +219,32 @@ mod tests {
     const APP: &[u8] =
         b"version: 1\nservices:\n  app: {kind: container, containers: {web: {image: alpine}}}\n";
     const EMPTY: &[u8] = b"version: 1\n";
+
+    #[test]
+    fn development_network_wait_override_applies_to_container_and_network_units() {
+        let (_temp, artifacts, store) = fixture();
+        let before = parse(EMPTY).unwrap();
+        let after = parse(APP).unwrap();
+        let plan = store.preview(APP, MISSING_REVISION).unwrap();
+        let change = &plan.changes[0];
+        let fingerprint = change.after.as_deref().unwrap();
+        let default = artifacts.render(&after, "app", fingerprint).unwrap();
+        let artifacts = artifacts.with_development_network_wait_disabled(true);
+        artifacts.publish(change, &before, &after).unwrap();
+        let artifacts = artifacts.with_development_network_wait_disabled(false);
+        assert_eq!(default.len(), 2);
+        for (name, original) in default {
+            let contents = std::fs::read_to_string(artifacts.directory.join(name)).unwrap();
+            assert_eq!(
+                contents,
+                format!("{original}\n[Quadlet]\nDefaultDependencies=false\n")
+            );
+        }
+        assert_eq!(
+            artifacts.observe(change, &before, &after).unwrap(),
+            ObservedResource::After
+        );
+    }
 
     #[test]
     fn publishes_environment_paths_relative_to_the_authority() {

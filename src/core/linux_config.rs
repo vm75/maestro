@@ -147,6 +147,13 @@ fn read_token(path: &Path) -> Result<String> {
     Ok(token)
 }
 
+pub(crate) fn native_executable(name: &str) -> Option<PathBuf> {
+    ["/usr/bin", "/usr/sbin", "/bin", "/sbin"]
+        .iter()
+        .map(|dir| Path::new(dir).join(name))
+        .find(|path| crate::command::executable(path))
+}
+
 pub fn load(path: &Path) -> Result<AppConfig> {
     Store::at_path(path)?
         .read()?
@@ -174,13 +181,8 @@ pub fn load(path: &Path) -> Result<AppConfig> {
     config.server.auth_token = token;
     config.server.daemonize = false;
     // Resolve native binaries from the normal Linux system directories.
-    let native = |name: &str| {
-        ["/usr/bin", "/usr/sbin", "/bin", "/sbin"]
-            .iter()
-            .map(|dir| Path::new(dir).join(name))
-            .find(|path| path.is_file())
-            .unwrap_or_else(|| Path::new("/usr/bin").join(name))
-    };
+    let native =
+        |name: &str| native_executable(name).unwrap_or_else(|| Path::new("/usr/bin").join(name));
     config.commands.tar = native("tar");
     config.commands.mount = native("mount");
     config.commands.umount = native("umount");

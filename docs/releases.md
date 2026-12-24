@@ -6,8 +6,9 @@ Maestro follows [Semantic Versioning](https://semver.org/). Set the version
 in `Cargo.toml` and commit the matching `Cargo.lock`; Git tags use the
 `vMAJOR.MINOR.PATCH` convention (or a prerelease such as `v0.8.0-rc.1`).
 The [GitHub Releases page](https://github.com/vm75/maestro/releases) offers
-versioned AArch64 musl tarballs, and for stable tags, `aarch64-3.10`
-Entware IPKs. Each artifact has a SHA-256 checksum file.
+versioned AArch64 musl tarballs, static x86-64 Linux binaries with the
+embedded Svelte UI and helper, and stable `aarch64-3.10` Entware IPKs.
+Each artifact has a SHA-256 checksum file.
 
 Pull requests targeting main run component-scoped, read-only CI. The required
 `PR validation` check aggregates the selected suites. A manual CI dispatch runs
@@ -47,11 +48,12 @@ is needed; PR checks are independent of tagging.
 ## Release publication
 
 Pushing a version tag starts a separate release: version and ancestry
-validation, verified PR validation, AArch64 musl cross-compilation, tarball/IPK packaging, checksum verification, and GitHub
+validation, verified PR validation, AArch64 router and x86-64 Linux musl
+builds, installer packaging, checksum verification, and GitHub
 Release publication. Tags must match Cargo's version and point to commits
 already merged into `main`. A prerelease tag publishes a GitHub prerelease.
-IPKs are published only for strict stable `vMAJOR.MINOR.PATCH` tags; prerelease
-tags continue to publish tarballs only. The IPK builder uses the existing
+IPKs are published only for strict stable `vMAJOR.MINOR.PATCH` tags. The
+Linux installer and update timers track stable releases. The IPK builder uses the existing
 static musl binary and gzip-tar IPK archives supported by Entware. `maestro upgrade` on a
 live Asuswrt-Merlin router verifies the stable IPK checksum before invoking
 `opkg install`, or prints the manual command if it cannot install.

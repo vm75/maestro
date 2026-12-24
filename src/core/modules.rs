@@ -255,6 +255,13 @@ pub fn discover(config: &AppConfig) -> Discovery {
                 "adguard" if !config.adguard.enabled => Availability::Disabled,
                 "services" if !config.services.init_dir.is_dir() => Availability::Unavailable,
                 "nginx" if !config.nginx.config_path.exists() => Availability::Unavailable,
+                #[cfg(feature = "linux")]
+                "nginx"
+                    if config.platform == Platform::Linux
+                        && !crate::command::executable(&config.commands.nginx) =>
+                {
+                    Availability::Unavailable
+                }
                 _ => Availability::Ready,
             }
         };
@@ -298,6 +305,39 @@ pub fn discover(config: &AppConfig) -> Discovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "linux")]
+    #[test]
+    fn linux_nginx_requires_an_executable_even_with_existing_config() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = AppConfig {
+            platform: Platform::Linux,
+            ..AppConfig::default()
+        };
+        config.nginx.config_path = dir.path().join("nginx.conf");
+        config.commands.nginx = dir.path().join("nginx");
+        std::fs::write(&config.nginx.config_path, "").unwrap();
+        let availability = || {
+            discover(&config)
+                .modules
+                .into_iter()
+                .find(|module| module.id == "nginx")
+                .unwrap()
+                .availability
+        };
+
+        assert_eq!(availability(), Availability::Unavailable);
+        std::fs::write(&config.commands.nginx, "").unwrap();
+        assert_eq!(availability(), Availability::Unavailable);
+        std::fs::set_permissions(
+            &config.commands.nginx,
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+        assert_eq!(availability(), Availability::Ready);
+    }
 
     #[test]
     fn registry_is_valid_for_both_platforms() {

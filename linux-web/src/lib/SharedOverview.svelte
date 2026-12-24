@@ -8,7 +8,7 @@
   let metrics = $state<Record<string,Metric>>({})
   let loading = $state(false)
   let controller: AbortController | undefined
-  const ready = (id:string) => shared.modules.some(m=>m.id===id && !['unsupported','disabled'].includes(m.availability))
+  const ready = (id:string) => shared.modules.some(m=>m.id===id && m.availability==='ready')
   const cards = $derived([
     ...(discovery.modules.some(m=>m.id==='systemd') ? [{id:'services',label:'Services',target:'services'}] : []),
     ...(ready('nginx') ? [{id:'nginx',label:'Nginx objects',target:'web'}] : []),

@@ -2,7 +2,7 @@
 //! Policy templates are compiled into the binary; deployment data cannot shadow them.
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use minijinja::{Environment, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -131,7 +131,101 @@ fn quantity(value: &Value, suffixes: &str) -> bool {
 }
 
 pub fn validate_site(settings: &Settings) -> Result<()> {
-    validate_policy(settings, false, 0)
+    validate_policy(settings, false, 0)?;
+    if let Some(routes) = settings.get("routes").and_then(Value::as_array) {
+        let generated = validate_sessions_routes(routes, true)?;
+        if settings
+            .get("enable_restricted_sessions")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            ensure!(
+                !generated.iter().any(|path| path.starts_with("/Sessions")),
+                "A location's Restricted Sessions conflicts with the site-wide Sessions rule"
+            );
+        }
+    }
+    Ok(())
+}
+
+// Locations are application-relative even when nested. Carry generated paths
+// up the tree so each enclosing location is checked against its competitors.
+fn validate_sessions_routes(routes: &[Value], prefix_ancestors: bool) -> Result<Vec<String>> {
+    let literal_paths: std::collections::BTreeSet<_> = routes
+        .iter()
+        .filter_map(|route| {
+            match route
+                .get("match")
+                .and_then(Value::as_str)
+                .unwrap_or("prefix")
+            {
+                "prefix" | "exact" => route["path"].as_str(),
+                _ => None,
+            }
+        })
+        .collect();
+    let mut generated = Vec::new();
+    for route in routes {
+        let path = route["path"].as_str().expect("validated route path");
+        let prefix = route
+            .get("match")
+            .and_then(Value::as_str)
+            .unwrap_or("prefix")
+            == "prefix";
+        let mut protected = if let Some(children) = route.get("children").and_then(Value::as_array)
+        {
+            validate_sessions_routes(children, prefix_ancestors && prefix)?
+        } else {
+            Vec::new()
+        };
+        if route
+            .get("enable_restricted_sessions")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            ensure!(
+                prefix_ancestors && prefix,
+                "Restricted Sessions requires prefix locations at every enclosing level"
+            );
+            let sessions = format!("{}/Sessions", path.trim_end_matches('/'));
+            if route
+                .get("children")
+                .and_then(Value::as_array)
+                .is_some_and(|children| {
+                    children.iter().any(|child| {
+                        child["path"]
+                            .as_str()
+                            .is_some_and(|child_path| child_path.starts_with(&sessions))
+                    })
+                })
+            {
+                bail!("Restricted Sessions conflicts with a child location at {sessions}");
+            }
+            protected.push(sessions);
+        }
+        for sessions in &protected {
+            let longer_conflict = literal_paths
+                .range(sessions.as_str()..)
+                .next()
+                .is_some_and(|candidate| candidate.starts_with(sessions));
+            let prefix_conflict = routes.iter().any(|other| {
+                let other_path = other["path"].as_str().expect("validated route path");
+                other_path.len() > path.len()
+                    && sessions.starts_with(other_path)
+                    && other
+                        .get("match")
+                        .and_then(Value::as_str)
+                        .unwrap_or("prefix")
+                        == "prefix"
+            });
+            ensure!(
+                !longer_conflict && !prefix_conflict,
+                "Restricted Sessions conflicts with a competing location at {sessions}"
+            );
+        }
+        generated.extend(protected);
+    }
+    Ok(generated)
 }
 
 fn validate_policy(settings: &Settings, route: bool, depth: usize) -> Result<()> {
@@ -1887,6 +1981,80 @@ mod tests {
         assert!(content.contains("proxy_buffering off;"));
         assert!(content.contains("if=$log_traps_only;"));
         assert!(content.contains("@rh_"));
+    }
+
+    #[test]
+    fn renders_restricted_sessions_under_a_location() {
+        let settings = json!({
+            "access_policy": "public",
+            "routes": [{"path": "/media", "enable_restricted_sessions": true}]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let content = render_site(
+            &GlobalSettings {
+                allowed_ips: vec!["127.0.0.1/32".into()],
+                ..GlobalSettings::default()
+            },
+            &settings,
+            NginxObjectKind::Subfolder,
+            "example.test",
+            "app",
+            &[],
+        )
+        .unwrap();
+        assert!(content.contains("location ^~ /app/media/Sessions {"));
+        assert!(content.contains("if=$log_traps_only;"));
+        assert!(!content.contains("location ^~ /app/Sessions {"));
+    }
+
+    #[test]
+    fn rejects_ancestor_competitors_for_restricted_sessions() {
+        let mut settings = json!({
+            "access_policy": "public",
+            "routes": [{"path": "/media", "children": [
+                {"path": "/media/player", "enable_restricted_sessions": true}
+            ]}]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let global = GlobalSettings::default();
+        let render = |settings: &Settings| {
+            render_site(
+                &global,
+                settings,
+                NginxObjectKind::Subfolder,
+                "example.test",
+                "app",
+                &[],
+            )
+        };
+        assert!(
+            render(&settings)
+                .unwrap()
+                .contains("location ^~ /app/media/player/Sessions {")
+        );
+        for path in ["/media/player/Sessions", "/media/player"] {
+            settings
+                .get_mut("routes")
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"path": path}));
+            let error = render(&settings).unwrap_err();
+            assert!(
+                error.to_string().contains("Restricted Sessions conflicts"),
+                "{error:#}"
+            );
+            settings
+                .get_mut("routes")
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .pop();
+        }
     }
 
     #[test]

@@ -45,6 +45,21 @@ dependencies. Arch uses the existing pacman database; update the system normally
 before setup if it is out of date. Package managers may start the distribution's
 nginx service; Maestro's development nginx uses separate configuration and ports.
 
+The Linux targets prepare the owner-only rootless Quadlet directory at
+`${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/maestro`. Initialization
+installs Podman and the distribution's rootless container tools. The targets
+report a missing Quadlet generator, unavailable systemd user manager, or
+failed rootless Podman check. For Quadlet development with distro packages, use
+Arch or Debian 13+. Debian 12's stock Podman package lacks the generator.
+Use **Applications → Single Podman container**
+or **Podman Quadlet** to test it.
+
+On WSL, Maestro's dev run omits Quadlet's network-online wait in newly managed
+container and network definitions when the Quadlet directory has no older Maestro
+definitions that depend on it. Existing definitions with that dependency keep
+their startup behavior. Use `make test-quadlet` and `make test-podman` for the
+isolated generator and engine tests.
+
 When installed, mise manages Rust and Node; uv manages Python 3.11 and its
 dependencies in `.dev-tools/python`. Otherwise setup reuses compatible Rust or
 installs stable with rustup, uses distro Python/Jinja2/PyYAML, and reuses compatible

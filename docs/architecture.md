@@ -99,6 +99,13 @@ and Services pages load on demand. Services queries system and user systemd
 inventories through bounded native calls and displays partial-result warnings. The
 [Linux build guide](linux.md#svelte-shell-build) describes the build commands.
 
+Linux tool discovery reports installed dependencies alongside operation
+permissions. Applications and File shares use the dependency results to select
+creation options. Web uses shared module readiness, which checks both the Nginx
+executable and private configuration on Linux. The Dependencies page schedules
+native package installation and share server setup through the existing job and
+helper paths.
+
 The Overview resource widget reads a shared Linux sampler that takes a
 snapshot every three seconds and retains 60 history points. A failed CPU or
 memory read preserves the last valid sample and reports an error separately

@@ -84,74 +84,87 @@
 </script>
 
 <p class="policy-note">{capability?.reason ?? 'Checking helper authorization…'}. Observation does not block traffic. Enforcement manages only Maestro's dedicated nftables input table.</p>
-{#if actionMessage}<p role="status">{actionMessage}</p>{/if}
-{#if error}<p class="form-error" role="alert">{error}</p>{/if}
+{#if actionMessage}<p class="status-inline" role="status">{actionMessage}</p>{/if}
+{#if error}<p class="error-inline" role="alert">{error}</p>{/if}
 <section class="panel">
-  <div class="resource-heading"><h2>Ban Shield performance</h2><button disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+  <div class="resource-heading"><h2>Ban Shield performance</h2><button class="small-button" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
   {#if status}<dl class="shared-stats"><div><dt>Active bans</dt><dd>{status.snapshot.active_ban_count}</dd></div><div><dt>IP bans</dt><dd>{status.snapshot.banned_ips?.length ?? '—'}</dd></div><div><dt>Subnet bans</dt><dd>{status.snapshot.banned_subnets?.length ?? '—'}</dd></div><div><dt>Detection rules</dt><dd>{status.policy.rules.length}</dd></div></dl>
-  <p>Engine: {status.health.state} · {status.health.error_count || status.health.dropped_line_count || status.health.command_timeout_count || retentionWarning || status.health.last_error ? 'Needs attention' : 'Healthy'}</p>
-  <p>Set usage: {status.health.set_capacity ? status.health.set_entries + ' / ' + status.health.set_capacity + ' (' + (100*status.health.set_entries/status.health.set_capacity).toFixed(2) + '%)' : 'Unavailable'}</p>
-  <p>{status.health.dropped_line_count} dropped lines · {status.health.command_timeout_count} timeouts · {status.health.error_count} errors</p>
-  {#if status.health.last_error}<p class="form-error">{status.health.last_error}</p>{/if}
-  {#if retentionWarning}<p class="form-error">Retention is not long enough to preserve hardening across configured bans.</p>{/if}
-  <details><summary>Engine health details</summary><pre>{JSON.stringify(status.health, null, 2)}</pre></details>{/if}
+  <p>Engine: <strong>{status.health.state}</strong> · {status.health.error_count || status.health.dropped_line_count || status.health.command_timeout_count || retentionWarning || status.health.last_error ? 'Needs attention' : 'Healthy'}</p>
+  <p class="muted">Set usage: {status.health.set_capacity ? status.health.set_entries + ' / ' + status.health.set_capacity + ' (' + (100*status.health.set_entries/status.health.set_capacity).toFixed(2) + '%)' : 'Unavailable'}</p>
+  <p class="muted">{status.health.dropped_line_count} dropped lines · {status.health.command_timeout_count} timeouts · {status.health.error_count} errors</p>
+  {#if status.health.last_error}<p class="error-inline">{status.health.last_error}</p>{/if}
+  {#if retentionWarning}<p class="error-inline">Retention is not long enough to preserve hardening across configured bans.</p>{/if}
+  <details class="disclosure"><summary>Engine health details</summary><pre class="log-viewer">{JSON.stringify(status.health, null, 2)}</pre></details>{/if}
 </section>
 {#if status}
   <section class="panel"><div class="resource-heading"><h2>Protection</h2><span class="project-state" class:running={status.policy.enabled}>{status.policy.enabled ? status.policy.observe_only ? 'Observe only' : 'Enabled' : 'Disabled'}</span></div>
-    <h3>Allowlist</h3>{#if status.policy.allowlist.length}<ul>{#each status.policy.allowlist as network}<li class="mono">{network} <button disabled={!allowWrites || busy} onclick={() => { if (confirm('Remove allowlist entry?')) void mutate('/allowlist/' + encodeURIComponent(network), 'DELETE') }}>Remove</button></li>{/each}</ul>{:else}<p class="muted">No allowlist entries.</p>{/if}
-    {#if allowWrites}<form onsubmit={e => { e.preventDefault(); void mutate('/allowlist', 'POST', {network: network.trim().includes('/') ? network.trim() : network.trim() + (network.includes(':') ? '/128' : '/32')}) }}><label>Network (CIDR) <input bind:value={network} placeholder="192.0.2.0/24" required /></label><button disabled={busy}>Add allowlist entry</button></form>
-    <button disabled={busy} onclick={() => { if (status) void mutate('', 'PUT', {...status.policy, enabled: !status.policy.enabled, observe_only: true}) }}>{status.policy.enabled ? 'Disable' : 'Enable observation'}</button>
-    <button disabled={busy || !capability?.enforcement || (status.policy.enabled && !status.policy.observe_only)} onclick={() => { if (status && confirm('Enable firewall enforcement? Verify your management IP is allowlisted.')) void mutate('', 'PUT', {...status.policy, enabled: true, observe_only: false}) }}>Enable enforcement</button>
-    {#if status.policy.enabled && !status.policy.observe_only}<button disabled={busy} onclick={() => { if (status && confirm('Switch to observation and remove Maestro firewall hooks?')) void mutate('', 'PUT', {...status.policy, observe_only: true}) }}>Switch to observation</button>{/if}{/if}
-  </section>
-  <section class="panel"><div class="resource-heading"><h2>Active bans</h2><span>{status.snapshot.active_ban_count} entries</span><button type="button" onclick={toggleBans}>{bansOpen?'Hide active bans':'Show active bans'}</button></div>
-    {#if bansOpen}
-    {#if bansLoading}<p role="status">Loading active bans…</p>{/if}{#if bansError}<p class="form-error" role="alert">{bansError}</p>{/if}
-    <label for="ban-filter">Filter bans</label><input id="ban-filter" type="search" bind:value={filter} placeholder="Network or reason…" />
-    <div class="shared-table"><table><thead><tr>{#each [{key:'network',label:'Network'},{key:'reason',label:'Reason'},{key:'hit_count',label:'Hits'},{key:'expires_at',label:'Expires'}] as col}<th aria-sort={banSort===col.key?(banDirection===1?'ascending':'descending'):'none'}><button type="button" onclick={()=>sortBans(col.key as typeof banSort)}>{col.label} {banSort===col.key?(banDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Actions</th></tr></thead><tbody>
-      {#each bans as ban (ban.network)}<tr><td class="mono">{ban.network}</td><td>{ban.reason}<small>{ban.source} · offense {ban.offense_count}</small></td><td>{ban.hit_count}</td><td>{new Date(ban.expires_at).toLocaleString()}</td><td><button disabled={!allowWrites || busy} onclick={() => { if (confirm('Unban, clear history and add ' + ban.network + ' to the allowlist?')) void mutate('/bans/' + encodeURIComponent(ban.network), 'DELETE') }}>Unban + allow</button><button disabled={!allowWrites || busy} onclick={() => { if (confirm('Reset failure counts?')) void mutate('/reset-counts/' + encodeURIComponent(ban.network), 'POST') }}>Reset counts</button></td></tr>{/each}
-    </tbody></table></div>{#if !bansLoading && !bansError && !bans.length}<p class="muted">No matching bans.</p>{/if}
+    <div class="subsection" style="margin-top:0;padding-top:0;border-top:0">
+      <h3>Allowlist</h3>
+      {#if status.policy.allowlist.length}<ul class="inline-list">{#each status.policy.allowlist as network}<li class="mono"><span>{network}</span><button class="danger-button small-button" disabled={!allowWrites || busy} onclick={() => { if (confirm('Remove allowlist entry?')) void mutate('/allowlist/' + encodeURIComponent(network), 'DELETE') }}>Remove</button></li>{/each}</ul>{:else}<p class="muted">No allowlist entries.</p>{/if}
+    </div>
+    {#if allowWrites}
+    <form class="panel-toolbar" onsubmit={e => { e.preventDefault(); void mutate('/allowlist', 'POST', {network: network.trim().includes('/') ? network.trim() : network.trim() + (network.includes(':') ? '/128' : '/32')}) }}>
+      <div class="form-field search-field"><label for="bs-allowlist-net">Network (CIDR)</label><input id="bs-allowlist-net" bind:value={network} placeholder="192.0.2.0/24" required /></div>
+      <button disabled={busy}>Add allowlist entry</button>
+    </form>
+    <div class="panel-actions panel-actions-top">
+      <button disabled={busy} onclick={() => { if (status) void mutate('', 'PUT', {...status.policy, enabled: !status.policy.enabled, observe_only: true}) }}>{status.policy.enabled ? 'Disable' : 'Enable observation'}</button>
+      <button class="primary" disabled={busy || !capability?.enforcement || (status.policy.enabled && !status.policy.observe_only)} onclick={() => { if (status && confirm('Enable firewall enforcement? Verify your management IP is allowlisted.')) void mutate('', 'PUT', {...status.policy, enabled: true, observe_only: false}) }}>Enable enforcement</button>
+      {#if status.policy.enabled && !status.policy.observe_only}<button disabled={busy} onclick={() => { if (status && confirm('Switch to observation and remove Maestro firewall hooks?')) void mutate('', 'PUT', {...status.policy, observe_only: true}) }}>Switch to observation</button>{/if}
+    </div>
     {/if}
-    {#if allowWrites}<form onsubmit={e => { e.preventDefault(); void mutate('/bans', 'POST', {network: banNetwork, seconds, reason}) }}><label>Network (CIDR) <input bind:value={banNetwork} required /></label><label>Duration (seconds) <input type="number" min="60" bind:value={seconds} required /></label><label>Reason <input bind:value={reason} required /></label><button disabled={busy || !status.policy.enabled}>Record manual ban</button></form>{/if}
   </section>
-  <section class="panel"><div class="resource-heading"><h2>Detection rules</h2>{#if allowWrites}<button disabled={busy} onclick={() => editRule()}>Add rule</button>{/if}</div>
+  <section class="panel"><div class="resource-heading"><h2>Active bans</h2><div class="panel-actions"><span class="muted">{status.snapshot.active_ban_count} entries</span><button class="small-button" type="button" onclick={toggleBans}>{bansOpen?'Hide active bans':'Show active bans'}</button></div></div>
+    {#if bansOpen}
+    {#if bansLoading}<p role="status">Loading active bans…</p>{/if}{#if bansError}<p class="error-inline" role="alert">{bansError}</p>{/if}
+    <div class="panel-toolbar"><div class="form-field search-field"><label for="ban-filter">Filter bans</label><input id="ban-filter" type="search" bind:value={filter} placeholder="Network or reason…" /></div></div>
+    <div class="shared-table"><table><thead><tr>{#each [{key:'network',label:'Network'},{key:'reason',label:'Reason'},{key:'hit_count',label:'Hits'},{key:'expires_at',label:'Expires'}] as col}<th aria-sort={banSort===col.key?(banDirection===1?'ascending':'descending'):'none'}><button class="table-sort" type="button" onclick={()=>sortBans(col.key as typeof banSort)}>{col.label} {banSort===col.key?(banDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Actions</th></tr></thead><tbody>
+      {#each bans as ban (ban.network)}<tr><td class="mono">{ban.network}</td><td>{ban.reason}<small>{ban.source} · offense {ban.offense_count}</small></td><td>{ban.hit_count}</td><td>{new Date(ban.expires_at).toLocaleString()}</td><td><div class="table-actions"><button disabled={!allowWrites || busy} onclick={() => { if (confirm('Unban, clear history and add ' + ban.network + ' to the allowlist?')) void mutate('/bans/' + encodeURIComponent(ban.network), 'DELETE') }}>Unban + allow</button><button disabled={!allowWrites || busy} onclick={() => { if (confirm('Reset failure counts?')) void mutate('/reset-counts/' + encodeURIComponent(ban.network), 'POST') }}>Reset counts</button></div></td></tr>{/each}
+    </tbody></table></div>{#if !bansLoading && !bansError && !bans.length}<p class="muted resource-hint">No matching bans.</p>{/if}
+    {/if}
+    {#if allowWrites}<form class="subsection form-stack" onsubmit={e => { e.preventDefault(); void mutate('/bans', 'POST', {network: banNetwork, seconds, reason}) }}>
+      <h3>Manual ban</h3>
+      <div class="form-grid">
+        <div class="form-field"><label for="bs-ban-net">Network (CIDR)</label><input id="bs-ban-net" bind:value={banNetwork} required /></div>
+        <div class="form-field"><label for="bs-ban-dur">Duration (seconds)</label><input id="bs-ban-dur" type="number" min="60" bind:value={seconds} required /></div>
+        <div class="form-field"><label for="bs-ban-reason">Reason</label><input id="bs-ban-reason" bind:value={reason} required /></div>
+      </div>
+      <div class="form-actions"><button class="primary" disabled={busy || !status.policy.enabled}>Record manual ban</button></div>
+    </form>{/if}
+  </section>
+  <section class="panel"><div class="resource-heading"><h2>Detection rules</h2>{#if allowWrites}<button class="primary small-button" disabled={busy} onclick={() => editRule()}>Add rule</button>{/if}</div>
     <div class="shared-table"><table><thead><tr><th>Rule</th><th>Log paths</th><th>Weight / threshold</th><th>Hits / bans</th><th>State</th><th>Actions</th></tr></thead><tbody>
       {#each status.policy.rules as rule (rule.id)}
         {@const stats = status.snapshot.rule_stats?.find(([name])=>name===rule.name)?.[1]}
-        <tr><td>{rule.name}</td><td class="mono">{rule.log_paths.join(', ')}</td><td>{rule.weight} / {Math.ceil(status.settings.global_threshold / rule.weight)} hits from zero</td><td>{stats ? stats.match_count + ' / ' + stats.ban_count : '—'}</td><td>{rule.enabled ? 'Enabled' : 'Disabled'}</td><td><button disabled={!allowWrites || busy} onclick={() => editRule(rule)}>Edit</button><button disabled={!allowWrites || busy} onclick={() => { if (rule.id && confirm('Delete this detection rule?')) void mutate('/rules/'+encodeURIComponent(rule.id), 'DELETE') }}>Delete</button></td></tr>
+        <tr><td><strong>{rule.name}</strong></td><td class="mono">{rule.log_paths.join(', ')}</td><td>{rule.weight} / {Math.ceil(status.settings.global_threshold / rule.weight)} hits from zero</td><td>{stats ? stats.match_count + ' / ' + stats.ban_count : '—'}</td><td>{rule.enabled ? 'Enabled' : 'Disabled'}</td><td><div class="table-actions"><button disabled={!allowWrites || busy} onclick={() => editRule(rule)}>Edit</button><button class="danger-button" disabled={!allowWrites || busy} onclick={() => { if (rule.id && confirm('Delete this detection rule?')) void mutate('/rules/'+encodeURIComponent(rule.id), 'DELETE') }}>Delete</button></div></td></tr>
       {/each}
-    </tbody></table></div>{#if !status.policy.rules.length}<p class="muted">No detection rules.</p>{/if}
+    </tbody></table></div>{#if !status.policy.rules.length}<p class="muted resource-hint">No detection rules.</p>{/if}
     {#if ruleDraft && allowWrites}
-      <form onsubmit={e=>{e.preventDefault();void saveRule()}}><fieldset disabled={busy}>
+      <form class="subsection" onsubmit={e=>{e.preventDefault();void saveRule()}}><fieldset class="bare form-stack" disabled={busy}>
         <h3>{ruleDraft.id ? 'Edit detection rule' : 'Add detection rule'}</h3>
-        <label>Name <input required bind:value={ruleDraft.name}/></label><label><input type="checkbox" bind:checked={ruleDraft.enabled}/> Enabled</label>
-        <label>Log paths (one per line)<textarea required rows="3" bind:value={rulePaths}></textarea></label>
-        <label>Hybrid-DFA regex<textarea required rows="3" bind:value={ruleDraft.pattern}></textarea></label><p class="muted">Regex must provide the configured named IP capture.</p>
-        <label>Weight <input type="number" min="1" required bind:value={ruleDraft.weight}/></label>
-        <button>Save rule</button><button type="button" onclick={()=>ruleDraft=null}>Cancel</button>
+        <div class="form-grid">
+          <div class="form-field"><label for="rule-name">Name</label><input id="rule-name" required bind:value={ruleDraft.name}/></div>
+          <div class="form-field"><label for="rule-weight">Weight</label><input id="rule-weight" type="number" min="1" required bind:value={ruleDraft.weight}/></div>
+        </div>
+        <label class="checkbox-row"><input type="checkbox" bind:checked={ruleDraft.enabled}/> Enabled</label>
+        <div class="form-field"><label for="rule-paths">Log paths (one per line)</label><textarea id="rule-paths" class="mono" required rows="3" bind:value={rulePaths}></textarea></div>
+        <div class="form-field"><label for="rule-regex">Hybrid-DFA regex</label><textarea id="rule-regex" class="mono" required rows="3" bind:value={ruleDraft.pattern}></textarea><small>Regex must provide the configured named IP capture.</small></div>
+        <div class="form-actions"><button class="primary">Save rule</button><button type="button" onclick={()=>ruleDraft=null}>Cancel</button></div>
       </fieldset></form>
     {/if}
-    {#if allowWrites}<details><summary>Edit policy and rules (JSON)</summary><p>Set observe_only to false to enforce bans when the helper is authorized.</p><textarea aria-label="Firewall policy JSON" bind:value={policyText} rows="12"></textarea><button disabled={busy} onclick={savePolicy}>Save policy</button></details>{/if}
+    {#if allowWrites}<details class="disclosure"><summary>Edit policy and rules (JSON)</summary><div class="form-stack"><p class="muted">Set observe_only to false to enforce bans when the helper is authorized.</p><textarea class="mono" aria-label="Firewall policy JSON" bind:value={policyText} rows="12"></textarea><div class="form-actions"><button class="primary" disabled={busy} onclick={savePolicy}>Save policy</button></div></div></details>{/if}
   </section>
-  <section class="panel"><h2>Security tuning</h2><p class="form-error">Score retention and subnet promotion memory must outlast the minimum subnet ban; reputation retention must outlast the maximum ban. The strict preset is intentionally less forgiving and may block shared hosting or carrier networks when multiple clients share a subnet.</p><p>{status.policy.tuning ? 'Policy override active' : 'Using server defaults'}</p>
+  <section class="panel"><div class="resource-heading"><h2>Security tuning</h2></div><p class="error-inline">Score retention and subnet promotion memory must outlast the minimum subnet ban; reputation retention must outlast the maximum ban. The strict preset is intentionally less forgiving and may block shared hosting or carrier networks when multiple clients share a subnet.</p><p class="muted">{status.policy.tuning ? 'Policy override active' : 'Using server defaults'}</p>
     {#if tuningDraft && allowWrites}
-      <form onsubmit={e=>{e.preventDefault();void saveTuning()}}><fieldset disabled={busy}>
-        <button type="button" onclick={()=>tuningDraft={...strict}}>Load strict preset</button>
-        {#each Object.keys(strict) as key}<label>{tuningLabels[key] || key}<input type="number" required min={key==='promote_after_banned_ips'?2:1} bind:value={tuningDraft[key]}/>{#if key==='reputation_repromote_after_offenses'}<small>1 means a previously promoted subnet is re-banned when one address reaches the IP threshold.</small>{/if}</label>{/each}
-        <button>Save security tuning</button><button type="button" onclick={()=>tuningDraft=null}>Cancel</button>
+      <form class="subsection" onsubmit={e=>{e.preventDefault();void saveTuning()}}><fieldset class="bare form-stack" disabled={busy}>
+        <div class="panel-actions"><button class="small-button" type="button" onclick={()=>tuningDraft={...strict}}>Load strict preset</button></div>
+        <div class="form-grid">
+          {#each Object.keys(strict) as key}<div class="form-field"><label for={'tune-'+key}>{tuningLabels[key] || key}</label><input id={'tune-'+key} type="number" required min={key==='promote_after_banned_ips'?2:1} bind:value={tuningDraft[key]}/>{#if key==='reputation_repromote_after_offenses'}<small>1 means a previously promoted subnet is re-banned when one address reaches the IP threshold.</small>{/if}</div>{/each}
+        </div>
+        <div class="form-actions"><button class="primary">Save security tuning</button><button type="button" onclick={()=>tuningDraft=null}>Cancel</button></div>
       </fieldset></form>
     {:else}<dl class="shared-stats">{#each Object.entries(status.tuning) as [key,value]}<div><dt>{tuningLabels[key] || key}</dt><dd>{value}</dd></div>{/each}</dl>
-      {#if allowWrites}<button disabled={busy} onclick={()=>{if(status)tuningDraft={...status.tuning}}}>Edit security tuning</button>{/if}
+      {#if allowWrites}<div class="panel-actions"><button disabled={busy} onclick={()=>{if(status)tuningDraft={...status.tuning}}}>Edit security tuning</button></div>{/if}
     {/if}
   </section>
 {/if}
-<style>
-  .shared-table { overflow-x: auto; margin-top: 1rem; }
-  table { width: 100%; border-collapse: collapse; text-align: left; }
-  th, td { padding: .7rem; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-size: .78rem; }
-  .shared-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(10rem,1fr)); gap: 1rem; }
-  .shared-stats dt { color: var(--muted); font-size: .85rem; }
-  .shared-stats dd { margin: .25rem 0 0; }
-  pre { max-height: 15rem; overflow: auto; white-space: pre-wrap; }
-</style>

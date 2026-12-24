@@ -12,7 +12,8 @@
   import Shares from './pages/ConfiguredShares.svelte'
   import Configuration from './pages/Configuration.svelte'
   import Updates from './pages/Updates.svelte'
-  import { ApiError, request, type Status, type Discovery } from './lib/api'
+  import Dependencies from './pages/Dependencies.svelte'
+  import { ApiError, request, type Status, type Discovery, type Job } from './lib/api'
   import type { SharedDiscovery } from './lib/shared'
   import { themeState } from './lib/theme.svelte'
 
@@ -24,6 +25,7 @@
     { id: 'services', name: 'Services', subtitle: 'System services and their logs.' },
     { id: 'configuration', name: 'Configuration', subtitle: 'Storage, bindings, private references and recovery.' },
     { id: 'shares', name: 'File shares', subtitle: 'Samba and NFS exports.' },
+    { id: 'dependencies', name: 'Dependencies', subtitle: 'Install and set up optional software.' },
     { id: 'updates', name: 'Updates', subtitle: 'Keep your Linux system up to date.' },
     { id: 'web', name: 'Web', subtitle: 'Nginx sites, certificates and logs.' },
     { id: 'network', name: 'Network', subtitle: 'Wake-on-LAN, AdGuard Home and WireGuard.' },
@@ -35,8 +37,9 @@
   const pageModules: Record<string, string> = { applications: 'workloads', configuration: 'workloads', services: 'systemd', shares: 'shares', updates: 'updates' }
   let discovery = $state<Discovery | null>(null)
   let shared = $state<SharedDiscovery | null>(null)
+  const nginxReady = $derived(!!shared?.modules.some(m => m.id === 'nginx' && m.availability === 'ready'))
   const visiblePages = $derived(pages.filter(p => {
-    if (p.id === 'web') return shared?.modules.some(m => ['nginx', 'certificates'].includes(m.id) && m.availability !== 'unsupported')
+    if (p.id === 'web') return nginxReady || shared?.modules.some(m => m.id === 'certificates' && m.availability === 'ready')
     if (p.id === 'network') return shared?.modules.some(m => ['wol', 'adguard', 'wireguard'].includes(m.id) && m.availability !== 'unsupported')
     if (p.id === 'security') return shared?.modules.some(m => m.id === 'ban_shield' && m.availability === 'ready')
     if (p.id === 'terminal') return discovery?.modules.some(m => m.id === 'terminal' && m.available)
@@ -52,16 +55,31 @@
   let needsAuth = $state(false)
   const page = $derived(visiblePages.find(p => p.id === (selected === 'certificates' ? 'web' : selected)) ?? pages[0])
 
+  let discoveryRequest: AbortController | undefined
+  async function refreshDiscovery() {
+    discoveryRequest?.abort()
+    const controller = new AbortController()
+    discoveryRequest = controller
+    const [nextDiscovery, nextShared] = await Promise.all([
+      request<Discovery>('/api/tools', { signal: controller.signal }),
+      request<SharedDiscovery>('/api/shared/modules', { signal: controller.signal }),
+    ])
+    if (!controller.signal.aborted) {
+      discovery = nextDiscovery
+      shared = nextShared
+    }
+  }
+
   async function connect() {
     loading = true
     error = ''
-    try { const next = await request<Status>('/api/status'); discovery = await request<Discovery>('/api/tools'); shared = await request<SharedDiscovery>('/api/shared/modules'); status = next; needsAuth = false }
+    try { const next = await request<Status>('/api/status'); await refreshDiscovery(); status = next; needsAuth = false }
     catch (e) { if (e instanceof ApiError && e.status === 401) { needsAuth = true; status = null; discovery = null; shared = null } else { error = e instanceof Error ? e.message : 'Could not connect to the server' } }
     finally { loading = false }
   }
 
   async function signOut() {
-    try { await request('/api/session', { method: 'DELETE' }); needsAuth = true; status = null; discovery = null; shared = null; menuOpen = false }
+    try { await request('/api/session', { method: 'DELETE' }); discoveryRequest?.abort(); needsAuth = true; status = null; discovery = null; shared = null; menuOpen = false }
     catch (e) { error = e instanceof Error ? e.message : 'Could not sign out' }
   }
 
@@ -70,10 +88,22 @@
     const selectHash = () => { const hash = location.hash.slice(1); if (hash === 'main') return; selected = hash === 'agents' ? 'agent' : hash || 'overview'; menuOpen = false }
     selectHash()
     window.addEventListener('hashchange', selectHash)
-    const expired = () => { needsAuth = true; status = null; discovery = null; shared = null; menuOpen = false }
+    const expired = () => { discoveryRequest?.abort(); needsAuth = true; status = null; discovery = null; shared = null; menuOpen = false }
+    const packageJobFinished = (event: Event) => {
+      const { tool } = (event as CustomEvent<Job>).detail
+      if (['packages_install', 'dependencies_install', 'shares_setup', 'updates_install'].includes(tool)) {
+        void refreshDiscovery().catch(() => {})
+      }
+    }
     window.addEventListener('maestro:unauthorized', expired)
+    window.addEventListener('maestro:job-finished', packageJobFinished)
     void connect()
-    return () => { window.removeEventListener('maestro:unauthorized', expired); window.removeEventListener('hashchange', selectHash) }
+    return () => {
+      discoveryRequest?.abort()
+      window.removeEventListener('maestro:unauthorized', expired)
+      window.removeEventListener('maestro:job-finished', packageJobFinished)
+      window.removeEventListener('hashchange', selectHash)
+    }
   })
 </script>
 
@@ -122,16 +152,16 @@
       {:else if page.id === 'agent' && status}
         <AgentAccess allowWrites={status.allowWrites} />
         {#if discovery}<Capabilities {status} {discovery} />{/if}
-      {:else if page.id === 'applications' && status}
-        <Applications allowWrites={workloadWrites} />
+      {:else if page.id === 'applications' && discovery}
+        <Applications allowWrites={workloadWrites} dependencies={discovery.dependencies} />
       {:else if page.id === 'services' && status}
         <Services allowWrites={true} />
       {:else if page.id === 'configuration' && status}
         <Configuration allowWrites={workloadWrites} />
       {:else if page.id === 'shares' && status}
         {#if discovery}<Shares allowWrites={workloadWrites} {discovery} {status} />{/if}
-      {:else if page.id === 'web' && shared}
-        {#await import('./pages/SharedWeb.svelte')}<p role="status">Loading Web…</p>{:then {default: Page}}{#key selected}<Page discovery={shared} allowWrites={!!status?.allowWrites} initialSection={selected === 'certificates' ? 'certificates' : 'nginx'} />{/key}{:catch failure}<p role="alert">{String(failure)}</p>{/await}
+      {:else if page.id === 'web' && shared && discovery}
+        {#await import('./pages/SharedWeb.svelte')}<p role="status">Loading Web…</p>{:then {default: Page}}{#key `${selected}-${nginxReady}`}<Page discovery={shared} dehydratedInstalled={discovery.dependencies.dehydrated} allowWrites={!!status?.allowWrites} initialSection={selected === 'certificates' ? 'certificates' : 'nginx'} />{/key}{:catch failure}<p role="alert">{String(failure)}</p>{/await}
       {:else if page.id === 'network' && shared && status}
         {#await import('./pages/Network.svelte')}<p role="status">Loading Network…</p>{:then {default: Page}}<Page discovery={shared} allowWrites={status.allowWrites} />{:catch failure}<p role="alert">{String(failure)}</p>{/await}
       {:else if page.id === 'security' && status}
@@ -140,6 +170,8 @@
         {#await import('./pages/Terminal.svelte')}<p role="status">Loading terminal…</p>{:then {default: Page}}<Page />{:catch failure}<p role="alert">{String(failure)}</p>{/await}
       {:else if page.id === 'activity' && status && discovery}
         <Activity {status} {discovery} />
+      {:else if page.id === 'dependencies' && status && discovery}
+        <Dependencies {discovery} {nginxReady} allowWrites={status.allowWrites} onRefresh={refreshDiscovery} />
       {:else if page.id === 'updates' && status}
         <Updates allowWrites={discovery?.permissions?.packageWrites.status === 'ready'} />
       {:else}

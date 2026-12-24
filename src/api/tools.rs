@@ -968,9 +968,56 @@ async fn permissions(state: &AppState) -> Value {
     })
 }
 
-async fn discover(State(state): State<AppState>) -> Json<Value> {
+async fn installed_dependencies(state: &AppState, provider: &CompositeProvider) -> Value {
+    use crate::{command::executable, core::linux_config::native_executable};
+
+    let native = state.config.platform == crate::config::Platform::Linux && !state.config.test_mode;
+    let commands = &state.config.commands;
+    let docker = native && executable(&commands.docker);
+    let podman = native && executable(&commands.podman);
+    let (docker_compose, podman_compose) = tokio::join!(
+        async {
+            docker
+                && provider
+                    .docker_compose
+                    .check_compose_installed()
+                    .await
+                    .is_ok()
+        },
+        async {
+            podman
+                && provider
+                    .podman_compose
+                    .check_compose_installed()
+                    .await
+                    .is_ok()
+        },
+    );
+    json!({
+        "docker": docker,
+        "dockerCompose": docker_compose,
+        "podman": podman,
+        "podmanCompose": podman_compose,
+        "podmanQuadlet": podman && provider.quadlet.as_ref().is_some_and(|quadlet| quadlet.directory_ready()) && systemd::quadlet_generator_available(),
+        "incus": native && executable(&commands.incus),
+        "virtualization": native && executable(&commands.virsh),
+        "samba": native && native_executable("smbd").is_some() && native_executable("testparm").is_some(),
+        "nfs": native && native_executable("exportfs").is_some(),
+        "nginx": native && (executable(&commands.nginx) || native_executable("nginx").is_some()),
+        "dehydrated": native && executable(&commands.dehydrated),
+    })
+}
+
+async fn discover(
+    State(state): State<AppState>,
+    Extension(provider): Extension<Arc<CompositeProvider>>,
+) -> Json<Value> {
+    let (permissions, dependencies) = tokio::join!(
+        permissions(&state),
+        installed_dependencies(&state, &provider)
+    );
     Json(
-        json!({ "tools": discover_tools(&state), "modules": modules(&state), "permissions": permissions(&state).await }),
+        json!({ "tools": discover_tools(&state), "modules": modules(&state), "permissions": permissions, "dependencies": dependencies }),
     )
 }
 

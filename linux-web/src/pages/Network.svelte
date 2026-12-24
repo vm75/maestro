@@ -151,117 +151,142 @@
   {#each availableTabs as tab}<button class:active={section === tab.id} disabled={busy} onclick={() => switchTab(tab.id)}>{tab.label}</button>{/each}
   <button disabled={busy || loading || rewriteLoading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button>
 </div>
-{#each Object.entries(errors) as [key, error]}<p class="form-error" role="alert">{key}: {error}</p>{/each}
-{#if message}<p role="status">{message}</p>{/if}
-{#if pollError}<p class="form-error" role="alert">Status refresh: {pollError} (showing last known status)</p>{/if}
+{#each Object.entries(errors) as [key, error]}<p class="error-inline" role="alert">{key}: {error}</p>{/each}
+{#if message}<p class="status-inline" role="status">{message}</p>{/if}
+{#if pollError}<p class="error-inline" role="alert">Status refresh: {pollError} (showing last known status)</p>{/if}
 {#if section === 'wol'}
-  <section class="panel"><h2>Wake-on-LAN machines</h2><p>Send magic packets from this server to machines on a reachable LAN.</p>
+  <section class="panel"><div class="resource-heading"><h2>Wake-on-LAN machines</h2></div><p class="muted">Send magic packets from this server to machines on a reachable LAN.</p>
     <div class="shared-table"><table><thead><tr><th>Machine</th><th>MAC address</th><th>Reachability</th><th>Actions</th></tr></thead><tbody>
       {#each machines as item (item.id)}
         {@const reach = machineStatus.find(s => s.id === item.id)}
-        <tr><td>{item.name}</td><td class="mono">{item.mac}</td><td>{reach?.status || 'unknown'} {reach?.ip || ''}</td><td>
-          <button disabled={!allowWrites || busy} onclick={() => mutate('wol/' + item.id + '/wake', 'POST')}>Wake</button>
-          <button disabled={!allowWrites || busy} onclick={() => machine = {...item}}>Edit</button>
-          <button type="button" onclick={()=>showNotes(item)}>Notes</button>
-          <button disabled={!allowWrites || busy} onclick={() => { if (confirm('Delete ' + item.name + '?')) void mutate('wol/' + item.id, 'DELETE') }}>Delete</button>
+        <tr><td><strong>{item.name}</strong></td><td class="mono">{item.mac}</td><td>{reach?.status || 'unknown'} {reach?.ip || ''}</td><td>
+          <div class="table-actions">
+            <button disabled={!allowWrites || busy} onclick={() => mutate('wol/' + item.id + '/wake', 'POST')}>Wake</button>
+            <button disabled={!allowWrites || busy} onclick={() => machine = {...item}}>Edit</button>
+            <button type="button" onclick={()=>showNotes(item)}>Notes</button>
+            <button class="danger-button" disabled={!allowWrites || busy} onclick={() => { if (confirm('Delete ' + item.name + '?')) void mutate('wol/' + item.id, 'DELETE') }}>Delete</button>
+          </div>
         </td></tr>
       {/each}
     </tbody></table></div>
-    {#if !machines.length && !loading}<p class="muted">No machines configured.</p>{/if}
-    {#if allowWrites}<form onsubmit={e => { e.preventDefault(); void saveMachine() }}>
+    {#if !machines.length && !loading}<p class="muted resource-hint">No machines configured.</p>{/if}
+    {#if allowWrites}<form class="subsection form-stack" onsubmit={e => { e.preventDefault(); void saveMachine() }}>
       <h3>{machine.id ? 'Edit machine' : 'Add machine'}</h3>
-      <label>Name <input bind:value={machine.name} required /></label><label>MAC address <input bind:value={machine.mac} placeholder="aa:bb:cc:dd:ee:ff" required /></label>
-      <label>Broadcast address <input bind:value={machine.broadcast} required /></label><label>UDP port <input type="number" min="1" max="65535" bind:value={machine.port} required /></label>
-      <label>Notes <textarea bind:value={machine.notes} rows="3"></textarea></label><button disabled={busy}>Save machine</button><button type="button" disabled={busy} onclick={() => machine = emptyMachine()}>Reset</button>
+      <div class="form-grid">
+        <div class="form-field"><label for="wol-name">Name</label><input id="wol-name" bind:value={machine.name} required /></div>
+        <div class="form-field"><label for="wol-mac">MAC address</label><input id="wol-mac" bind:value={machine.mac} placeholder="aa:bb:cc:dd:ee:ff" required /></div>
+        <div class="form-field"><label for="wol-broadcast">Broadcast address</label><input id="wol-broadcast" bind:value={machine.broadcast} required /></div>
+        <div class="form-field"><label for="wol-port">UDP port</label><input id="wol-port" type="number" min="1" max="65535" bind:value={machine.port} required /></div>
+      </div>
+      <div class="form-field"><label for="wol-notes">Notes</label><textarea id="wol-notes" bind:value={machine.notes} rows="3"></textarea></div>
+      <div class="form-actions"><button class="primary" disabled={busy}>Save machine</button><button type="button" disabled={busy} onclick={() => machine = emptyMachine()}>Reset</button></div>
     </form>{/if}
   </section>
 {:else if section === 'adguard'}
-  <section class="panel"><h2>AdGuard Home connection</h2><p>Connect to an existing AdGuard Home instance; Maestro does not install the daemon.</p>
-    {#if ad}<button type="button" onclick={launchAdGuard}>Launch Web UI</button><form onsubmit={e => { e.preventDefault(); void saveAdGuard() }}>
-      <fieldset disabled={!allowWrites || busy}>
-        <label><input type="checkbox" bind:checked={ad.enabled} /> Enable integration</label>
-        <label>API endpoint <input type="url" bind:value={ad.api_endpoint} placeholder="http://127.0.0.1:3000" required={ad.enabled} /></label>
-        <label>Launch URL <input type="url" bind:value={ad.launch_url} /></label>
-        <label>Username <input bind:value={ad.username} /></label>
-        <label>Password (leave blank to retain) <input type="password" autocomplete="new-password" bind:value={password} /></label>
-        <label>LAN IP <input bind:value={ad.lan_ip} /></label>
-        <button>Save connection</button>
+  <section class="panel"><div class="resource-heading"><h2>AdGuard Home connection</h2>{#if ad}<button class="small-button" type="button" onclick={launchAdGuard}>Launch Web UI</button>{/if}</div><p class="muted">Connect to an existing AdGuard Home instance; Maestro does not install the daemon.</p>
+    {#if ad}<form class="subsection" onsubmit={e => { e.preventDefault(); void saveAdGuard() }}>
+      <fieldset class="bare form-stack" disabled={!allowWrites || busy}>
+        <label class="checkbox-row"><input type="checkbox" bind:checked={ad.enabled} /> Enable integration</label>
+        <div class="form-grid">
+          <div class="form-field"><label for="ag-endpoint">API endpoint</label><input id="ag-endpoint" type="url" bind:value={ad.api_endpoint} placeholder="http://127.0.0.1:3000" required={ad.enabled} /></div>
+          <div class="form-field"><label for="ag-launch">Launch URL</label><input id="ag-launch" type="url" bind:value={ad.launch_url} /></div>
+          <div class="form-field"><label for="ag-user">Username</label><input id="ag-user" bind:value={ad.username} /></div>
+          <div class="form-field"><label for="ag-pass">Password (leave blank to retain)</label><input id="ag-pass" type="password" autocomplete="new-password" bind:value={password} /></div>
+          <div class="form-field"><label for="ag-ip">LAN IP</label><input id="ag-ip" bind:value={ad.lan_ip} /></div>
+        </div>
+        <div class="form-actions"><button class="primary">Save connection</button></div>
       </fieldset>
     </form>{/if}
   </section>
-  {#if adStatus?.enabled}<section class="panel"><h2>Protection and filtering</h2>
+  {#if adStatus?.enabled}<section class="panel"><div class="resource-heading"><h2>Protection and filtering</h2></div>
+    <div class="form-grid">
     {#each ['protection', 'filtering'] as kind}
       {@const enabled = kind === 'protection' ? adStatus.protection_enabled : adStatus.filtering_enabled}
       {@const seconds = kind === 'protection' ? adStatus.protection_remaining_seconds : adStatus.filtering_remaining_seconds}
-      <h3>DNS {kind}</h3><p>{enabled ? 'Enabled' : seconds != null && seconds > 0 ? 'Paused · ' + remaining(seconds) : 'Disabled'}</p>
-      {#if enabled}
-        {#each pauseMinutes as duration}
-          <button disabled={!allowWrites || busy} onclick={() => mutate('adguard/' + kind, 'POST', {enabled: false, duration_minutes: duration})}>{duration} min</button>
-        {/each}
-      {:else}<button disabled={!allowWrites || busy} onclick={() => mutate('adguard/' + kind, 'POST', {enabled: true})}>Resume</button>{/if}
+      <div class="subsection" style="margin-top:0;padding-top:0;border-top:0">
+        <h3>DNS {kind}</h3>
+        <p class="muted">{enabled ? 'Enabled' : seconds != null && seconds > 0 ? 'Paused · ' + remaining(seconds) : 'Disabled'}</p>
+        <div class="panel-actions panel-actions-top">
+          {#if enabled}
+            {#each pauseMinutes as duration}
+              <button class="small-button" disabled={!allowWrites || busy} onclick={() => mutate('adguard/' + kind, 'POST', {enabled: false, duration_minutes: duration})}>{duration} min</button>
+            {/each}
+          {:else}<button class="primary small-button" disabled={!allowWrites || busy} onclick={() => mutate('adguard/' + kind, 'POST', {enabled: true})}>Resume</button>{/if}
+        </div>
+      </div>
     {/each}
+    </div>
   </section>{/if}
-  {#if ad?.enabled && !errors['DNS rewrites'] && !loading}<section class="panel"><h2>DNS rewrites</h2><p>{rewrites.length} editable rewrites. Nginx-managed names are excluded.</p>
-    <div class="shared-table"><table><thead><tr>{#each ['domain','answer'] as key}<th aria-sort={rewriteSort===key?(rewriteDirection===1?'ascending':'descending'):'none'}><button type="button" onclick={()=>sortRewrites(key as typeof rewriteSort)}>{key==='domain'?'Domain':'Answer'} {rewriteSort===key?(rewriteDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Action</th></tr></thead><tbody>
-      {#each sortedRewrites as {rewrite,index}}<tr><td>{rewrite.domain}</td><td>{rewrite.answer}</td><td><button disabled={!allowWrites || busy || !!rewriteDraft || rewriteLoading} onclick={() => { if (confirm('Remove this DNS rewrite?')) void mutate('adguard/rewrites', 'PUT', rewrites.filter((_, i) => i !== index)) }}>Remove</button></td></tr>{/each}
+  {#if ad?.enabled && !errors['DNS rewrites'] && !loading}<section class="panel"><div class="resource-heading"><h2>DNS rewrites</h2><span class="muted">{rewrites.length} editable</span></div><p class="muted">Nginx-managed names are excluded.</p>
+    <div class="shared-table"><table><thead><tr>{#each ['domain','answer'] as key}<th aria-sort={rewriteSort===key?(rewriteDirection===1?'ascending':'descending'):'none'}><button class="table-sort" type="button" onclick={()=>sortRewrites(key as typeof rewriteSort)}>{key==='domain'?'Domain':'Answer'} {rewriteSort===key?(rewriteDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Action</th></tr></thead><tbody>
+      {#each sortedRewrites as {rewrite,index}}<tr><td>{rewrite.domain}</td><td>{rewrite.answer}</td><td><div class="table-actions"><button class="danger-button" disabled={!allowWrites || busy || !!rewriteDraft || rewriteLoading} onclick={() => { if (confirm('Remove this DNS rewrite?')) void mutate('adguard/rewrites', 'PUT', rewrites.filter((_, i) => i !== index)) }}>Remove</button></div></td></tr>{/each}
     </tbody></table></div>
     {#if allowWrites}
       {#if rewriteDraft}
-        <form onsubmit={e => { e.preventDefault(); void saveRewrites() }}><fieldset disabled={busy}>
-          <div class="shared-table"><table><thead><tr>{#each ['domain','answer'] as key}<th aria-sort={draftSort===key?(draftDirection===1?'ascending':'descending'):'none'}><button type="button" onclick={()=>sortDraft(key as typeof draftSort)}>Sort {key} {draftSort===key?(draftDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Action</th></tr></thead><tbody>
+        <form class="subsection" onsubmit={e => { e.preventDefault(); void saveRewrites() }}><fieldset class="bare form-stack" disabled={busy}>
+          <div class="shared-table"><table><thead><tr>{#each ['domain','answer'] as key}<th aria-sort={draftSort===key?(draftDirection===1?'ascending':'descending'):'none'}><button class="table-sort" type="button" onclick={()=>sortDraft(key as typeof draftSort)}>Sort {key} {draftSort===key?(draftDirection===1?'↑':'↓'):'↕'}</button></th>{/each}<th>Action</th></tr></thead><tbody>
           {#each rewriteDraft as rewrite, index}
-            <tr><td><label>Domain <input bind:value={rewrite.domain} required /></label></td><td><label>Answer <input bind:value={rewrite.answer} required /></label></td><td><button type="button" disabled={busy} onclick={() => { if (rewriteDraft) rewriteDraft = rewriteDraft.filter((_, i) => i !== index) }}>Delete</button></td></tr>
+            <tr><td><label class="sr-only" for={'rw-dom-'+index}>Domain</label><input id={'rw-dom-'+index} bind:value={rewrite.domain} required /></td><td><label class="sr-only" for={'rw-ans-'+index}>Answer</label><input id={'rw-ans-'+index} bind:value={rewrite.answer} required /></td><td><div class="table-actions"><button class="danger-button" type="button" disabled={busy} onclick={() => { if (rewriteDraft) rewriteDraft = rewriteDraft.filter((_, i) => i !== index) }}>Delete</button></div></td></tr>
           {/each}</tbody></table></div>
-          <button type="button" disabled={busy} onclick={() => { if (rewriteDraft) rewriteDraft = [...rewriteDraft, {domain: '', answer: ''}] }}>Add rewrite</button><button disabled={busy}>Save rewrites</button><button type="button" disabled={busy} onclick={() => rewriteDraft = null}>Cancel</button></fieldset>
+          <div class="form-actions"><button type="button" disabled={busy} onclick={() => { if (rewriteDraft) rewriteDraft = [...rewriteDraft, {domain: '', answer: ''}] }}>Add rewrite</button><button class="primary" disabled={busy}>Save rewrites</button><button type="button" disabled={busy} onclick={() => rewriteDraft = null}>Cancel</button></div></fieldset>
         </form>
-      {:else}<button disabled={busy || rewriteLoading || !ad.enabled} onclick={openRewrites}>{rewriteLoading?'Loading rewrites…':'Manage DNS rewrites'}</button>{/if}
+      {:else}<div class="form-actions"><button disabled={busy || rewriteLoading || !ad.enabled} onclick={openRewrites}>{rewriteLoading?'Loading rewrites…':'Manage DNS rewrites'}</button></div>{/if}
     {/if}
   </section>{/if}
 {:else}
-  <section class="panel"><h2>WireGuard</h2><p>Manage the native wg-quick@wg0.service using the optional restricted admin helper. Peer editing requires the separate wireguard_peers grant. Interface private keys, hooks and addresses remain administrator-owned.</p>
-    {#if wg}<p><strong>{wg.interface}</strong> · {wg.is_running ? 'Present' : 'Not present'}</p><p class="muted">{wg.reason}</p>
-      <button disabled={!allowWrites || busy || !wg.writable || wg.is_running || !!peerDraft} onclick={() => mutate('wireguard/toggle', 'POST', {enable: true}, 1_600_000)}>Start</button>
-      <button disabled={!allowWrites || busy || !wg.writable || !wg.is_running} onclick={() => { if (confirm('Stop WireGuard? This may disconnect remote clients.')) void mutate('wireguard/toggle', 'POST', {enable: false}, 1_600_000) }}>Stop</button>
-    {:else if !loading}<p class="muted">Status unavailable.</p>{/if}
+  <section class="panel"><div class="resource-heading"><h2>WireGuard</h2>{#if wg}<span class="project-state" class:running={wg.is_running}>{wg.is_running ? 'Present' : 'Not present'}</span>{/if}</div><p class="muted">Manage the native wg-quick@wg0.service using the optional restricted admin helper. Peer editing requires the separate wireguard_peers grant. Interface private keys, hooks and addresses remain administrator-owned.</p>
+    {#if wg}<p><strong>{wg.interface}</strong> · {wg.reason}</p>
+      <div class="panel-actions panel-actions-top">
+        <button class="primary" disabled={!allowWrites || busy || !wg.writable || wg.is_running || !!peerDraft} onclick={() => mutate('wireguard/toggle', 'POST', {enable: true}, 1_600_000)}>Start</button>
+        <button class="danger-button" disabled={!allowWrites || busy || !wg.writable || !wg.is_running} onclick={() => { if (confirm('Stop WireGuard? This may disconnect remote clients.')) void mutate('wireguard/toggle', 'POST', {enable: false}, 1_600_000) }}>Stop</button>
+      </div>
+    {:else if !loading}<p class="muted resource-hint">Status unavailable.</p>{/if}
   </section>
   {#if peerConfig}
-    <section class="panel"><h2>WireGuard peers</h2>
-      <p>Interface address: {peerConfig.address || '—'} · Listen port: {peerConfig.listen_port ?? '—'}</p>
-      <p class="policy-note">Stop the interface before editing peers, then start it again so wg-quick applies routes. Existing preshared keys are retained when the public key is unchanged. Private keys are never returned.</p>
+    <section class="panel"><div class="resource-heading"><h2>WireGuard peers</h2></div>
+      <p class="muted">Interface address: {peerConfig.address || '—'} · Listen port: {peerConfig.listen_port ?? '—'}</p>
+      <p class="policy-note" style="margin-top:12px">Stop the interface before editing peers, then start it again so wg-quick applies routes. Existing preshared keys are retained when the public key is unchanged. Private keys are never returned.</p>
       <div class="shared-table"><table><thead><tr><th>Public key</th><th>Allowed IPs</th><th>Endpoint</th><th>Keepalive</th><th>Actions</th></tr></thead><tbody>
         {#each peerConfig.peers as item (item.public_key)}
           <tr><td class="mono">{item.public_key}</td><td>{item.allowed_ips}</td><td>{item.endpoint || '—'}</td><td>{item.persistent_keepalive ?? '—'}</td><td>
-            <button disabled={!canEditPeers || !!peerDraft} onclick={() => editPeer(item)}>Edit</button>
-            <button disabled={!canEditPeers || !!peerDraft} onclick={() => { if (peerConfig && confirm('Remove this WireGuard peer?')) void savePeers(peerConfig.peers.filter(p => p.public_key !== item.public_key)) }}>Remove</button>
+            <div class="table-actions">
+              <button disabled={!canEditPeers || !!peerDraft} onclick={() => editPeer(item)}>Edit</button>
+              <button class="danger-button" disabled={!canEditPeers || !!peerDraft} onclick={() => { if (peerConfig && confirm('Remove this WireGuard peer?')) void savePeers(peerConfig.peers.filter(p => p.public_key !== item.public_key)) }}>Remove</button>
+            </div>
           </td></tr>
         {/each}
       </tbody></table></div>
-      {#if allowWrites}<button disabled={!canEditPeers || !!peerDraft} onclick={openPeerBatch}>Manage peers</button>
-      {#if peerDraft}<form onsubmit={e=>{e.preventDefault();void savePeerBatch()}}><fieldset disabled={!canEditPeers}>
+      {#if allowWrites}<div class="panel-actions panel-actions-top"><button disabled={!canEditPeers || !!peerDraft} onclick={openPeerBatch}>Manage peers</button></div>
+      {#if peerDraft}<form class="subsection form-stack" onsubmit={e=>{e.preventDefault();void savePeerBatch()}}><fieldset class="bare form-stack" disabled={!canEditPeers}>
         <h3>Edit peer list</h3><p class="muted">Save all changes together. Existing preshared keys are retained only for unchanged public keys.</p>
-        {#each peerDraft as item,index}<div class="editor-grid"><label>Batch public key <input bind:value={item.public_key} required /></label><label>Batch allowed IP networks <input bind:value={item.allowed_ips} required /></label><label>Batch endpoint <input value={item.endpoint??''} oninput={e=>item.endpoint=e.currentTarget.value||null}/></label><label>Batch keepalive <input type="number" min="0" max="65535" value={item.persistent_keepalive??''} oninput={e=>item.persistent_keepalive=e.currentTarget.value===''?null:Number(e.currentTarget.value)}/></label><button type="button" onclick={()=>{if(peerDraft)peerDraft=peerDraft.filter((_,i)=>i!==index)}}>Remove draft peer</button></div>{/each}
-        <button type="button" onclick={()=>{if(peerDraft)peerDraft=[...peerDraft,emptyPeer()]}}>Add draft peer</button><button type="submit">Save peers</button></fieldset><button type="button" disabled={busy} onclick={()=>{peerDraft=null;peerRevision=''}}>Cancel peer edits</button></form>
-      {:else}<form onsubmit={event => { event.preventDefault(); void savePeer() }}>
-        <fieldset disabled={!canEditPeers}>
+        {#each peerDraft as item,index}<div class="form-grid" style="align-items:end"><div class="form-field"><label for={'bp-pk-'+index}>Batch public key</label><input id={'bp-pk-'+index} bind:value={item.public_key} required /></div><div class="form-field"><label for={'bp-ip-'+index}>Batch allowed IP networks</label><input id={'bp-ip-'+index} bind:value={item.allowed_ips} required /></div><div class="form-field"><label for={'bp-ep-'+index}>Batch endpoint</label><input id={'bp-ep-'+index} value={item.endpoint??''} oninput={e=>item.endpoint=e.currentTarget.value||null}/></div><div class="form-field"><label for={'bp-ka-'+index}>Batch keepalive</label><input id={'bp-ka-'+index} type="number" min="0" max="65535" value={item.persistent_keepalive??''} oninput={e=>item.persistent_keepalive=e.currentTarget.value===''?null:Number(e.currentTarget.value)}/></div><div><button class="danger-button small-button" type="button" onclick={()=>{if(peerDraft)peerDraft=peerDraft.filter((_,i)=>i!==index)}}>Remove draft peer</button></div></div>{/each}
+        <div class="form-actions"><button type="button" onclick={()=>{if(peerDraft)peerDraft=[...peerDraft,emptyPeer()]}}>Add draft peer</button><button class="primary" type="submit">Save peers</button><button type="button" disabled={busy} onclick={()=>{peerDraft=null;peerRevision=''}}>Cancel peer edits</button></div></fieldset></form>
+      {:else}<form class="subsection" onsubmit={event => { event.preventDefault(); void savePeer() }}>
+        <fieldset class="bare form-stack" disabled={!canEditPeers}>
           <h3>{editingPeer ? 'Edit peer' : 'Add peer'}</h3>
-          <label>Public key <input bind:value={peer.public_key} required disabled={!!editingPeer} /></label>
-          <label>Allowed IP networks (comma separated) <input bind:value={peer.allowed_ips} required /></label>
-          <label>Endpoint (optional) <input bind:value={endpoint} placeholder="vpn.example.net:51820" /></label>
-          <label>Persistent keepalive (seconds) <input type="number" min="0" max="65535" bind:value={keepalive} /></label>
-          <button>Save peer</button><button type="button" onclick={resetPeer}>Reset</button>
+          <div class="form-grid">
+            <div class="form-field"><label for="wg-pk">Public key</label><input id="wg-pk" bind:value={peer.public_key} required disabled={!!editingPeer} /></div>
+            <div class="form-field"><label for="wg-ips">Allowed IP networks (comma separated)</label><input id="wg-ips" bind:value={peer.allowed_ips} required /></div>
+            <div class="form-field"><label for="wg-ep">Endpoint (optional)</label><input id="wg-ep" value={endpoint} oninput={e=>endpoint=e.currentTarget.value} placeholder="vpn.example.net:51820" /></div>
+            <div class="form-field"><label for="wg-ka">Persistent keepalive (seconds)</label><input id="wg-ka" type="number" min="0" max="65535" bind:value={keepalive} /></div>
+          </div>
+          <div class="form-actions"><button class="primary">Save peer</button><button type="button" onclick={resetPeer}>Reset</button></div>
         </fieldset>
       </form>{/if}{/if}
     </section>
   {:else if wg && !wg.peers_writable}<p class="policy-note">To enable peer management, authorize wireguard_peers in the root-owned helper policy.</p>{/if}
-  {#if peerDraft && !peerConfig}<p class="form-error">The peer configuration is currently unavailable. Refresh to verify permission and revision before saving.</p><button disabled={busy} onclick={()=>{peerDraft=null;peerRevision=''}}>Cancel peer edits</button>{/if}
+  {#if peerDraft && !peerConfig}<p class="error-inline">The peer configuration is currently unavailable. Refresh to verify permission and revision before saving.</p><div class="panel-actions"><button disabled={busy} onclick={()=>{peerDraft=null;peerRevision=''}}>Cancel peer edits</button></div>{/if}
 {/if}
 
-<dialog bind:this={notesDialog} class="confirm-dialog" aria-label="Machine notes"><h2>{notesMachine?.name} — Notes</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">{notesMachine?.notes || 'No notes'}</p><button type="button" onclick={()=>notesDialog?.close()}>Close notes</button></dialog>
-<style>
-  .shared-table { overflow-x: auto; margin-top: 1rem; }
-  table { width: 100%; border-collapse: collapse; text-align: left; }
-  th, td { padding: .7rem; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-size: .78rem; }
-  form, fieldset { display: grid; gap: .75rem; }
-  fieldset { border: 0; padding: 0; }
-</style>
+<dialog bind:this={notesDialog} class="modal-dialog" aria-label="Machine notes" onclick={event => { if (event.target === notesDialog) notesDialog?.close() }}>
+  <div class="modal-header">
+    <div><div class="eyebrow">MACHINE NOTES</div><h2>{notesMachine?.name}</h2></div>
+    <button class="small-button" type="button" onclick={()=>notesDialog?.close()}>Close</button>
+  </div>
+  <div class="modal-body">
+    <p style="white-space:pre-wrap;overflow-wrap:anywhere">{notesMachine?.notes || 'No notes'}</p>
+  </div>
+  <div class="modal-footer">
+    <button type="button" onclick={()=>notesDialog?.close()}>Close notes</button>
+  </div>
+</dialog>

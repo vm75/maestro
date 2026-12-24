@@ -1,4 +1,4 @@
-//! Router-only, command-line Entware upgrades. No HTTP route exposes this operation.
+//! Command-line upgrades through Entware on routers or the installed Linux updater.
 use std::{
     io::Write,
     os::unix::process::CommandExt,
@@ -42,6 +42,72 @@ pub fn require_router(platform: Platform, test_mode: bool) -> Result<()> {
         "upgrade is available only on a live Asuswrt-Merlin router, not Linux or test mode"
     );
     Ok(())
+}
+
+#[cfg(feature = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinuxInstall {
+    Personal,
+    System,
+}
+
+#[cfg(feature = "linux")]
+impl LinuxInstall {
+    pub fn detect(executable: &Path, home: Option<&Path>) -> Option<Self> {
+        if executable == Path::new("/usr/local/bin/maestro") {
+            Some(Self::System)
+        } else if home.is_some_and(|home| {
+            let installed = home.join(".local/bin/maestro");
+            installed.canonicalize().unwrap_or(installed) == executable
+        }) {
+            Some(Self::Personal)
+        } else {
+            None
+        }
+    }
+
+    fn systemctl_args(self, uid: u32) -> Result<&'static [&'static str]> {
+        match self {
+            Self::Personal => {
+                ensure!(
+                    uid != 0,
+                    "run a personal Maestro upgrade as its workload user"
+                );
+                Ok(&["--user", "start", "maestro-update.service"])
+            }
+            Self::System => {
+                ensure!(uid == 0, "run sudo /usr/local/bin/maestro upgrade");
+                Ok(&["start", "maestro-update.service"])
+            }
+        }
+    }
+
+    pub async fn upgrade(self) -> Result<()> {
+        let args = self.systemctl_args(unsafe { libc::geteuid() })?;
+        let systemctl = ["/usr/bin/systemctl", "/bin/systemctl"]
+            .into_iter()
+            .map(Path::new)
+            .find(|path| path.is_file())
+            .context("systemctl is required for Linux release upgrades")?;
+        let result = crate::command::CommandRunner::new(false)
+            .run(
+                systemctl,
+                args.iter().copied(),
+                Duration::from_secs(30 * 60),
+            )
+            .await?;
+        let journal = match self {
+            Self::Personal => "journalctl --user -u maestro-update.service",
+            Self::System => "sudo journalctl -u maestro-update.service",
+        };
+        ensure!(
+            result.success,
+            "Maestro updater failed. Run {journal} for details. If the update unit is missing, run install-linux-release.sh in the installed mode.\n{}",
+            result.stderr
+        );
+        println!("Maestro upgrade check completed. Details: {journal}");
+        Ok(())
+    }
 }
 
 fn stable_version(tag: &str) -> Option<[u64; 3]> {
@@ -257,6 +323,35 @@ async fn prepare_backup(config: &AppConfig, config_path: &Path, no_backup: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "linux")]
+    #[test]
+    fn linux_upgrade_uses_the_installed_mode() {
+        let home = tempfile::tempdir().unwrap();
+        let personal = home.path().join(".local/bin/maestro");
+        assert_eq!(
+            LinuxInstall::detect(&personal, Some(home.path())),
+            Some(LinuxInstall::Personal)
+        );
+        assert_eq!(
+            LinuxInstall::detect(Path::new("/usr/local/bin/maestro"), Some(home.path())),
+            Some(LinuxInstall::System)
+        );
+        assert_eq!(
+            LinuxInstall::detect(Path::new("/opt/bin/maestro"), Some(home.path())),
+            None
+        );
+        assert_eq!(
+            LinuxInstall::Personal.systemctl_args(1000).unwrap(),
+            ["--user", "start", "maestro-update.service"]
+        );
+        assert_eq!(
+            LinuxInstall::System.systemctl_args(0).unwrap(),
+            ["start", "maestro-update.service"]
+        );
+        assert!(LinuxInstall::Personal.systemctl_args(0).is_err());
+        assert!(LinuxInstall::System.systemctl_args(1000).is_err());
+    }
 
     #[tokio::test]
     async fn upgrade_backs_up_by_default_and_skip_bypasses_backup_failures() {

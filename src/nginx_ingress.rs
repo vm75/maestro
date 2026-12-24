@@ -398,6 +398,11 @@ fn annotate_routes(
 
 fn uses_policies(settings: &Settings) -> bool {
     settings.contains_key("access_policy")
+        || (settings.contains_key("path")
+            && settings
+                .get("enable_restricted_sessions")
+                .and_then(Value::as_bool)
+                == Some(true))
         || settings.contains_key("restricted_sessions_policy")
         || ["routes", "children"].iter().any(|key| {
             settings
@@ -419,6 +424,7 @@ pub fn context(
 ) -> Result<Settings> {
     references(global, settings)?;
     let mut context = merge(global, settings);
+    crate::nginx_render::validate_site(&context)?;
     let selected = listener(&context).to_owned();
     if kind != NginxObjectKind::Subfolder {
         context.insert("_rh_check_ingress".into(), true.into());
@@ -510,7 +516,39 @@ fn expanded_routes(settings: &Settings) -> Value {
             "path": "/Sessions", "access_policy": policy, "access_log": false, "spa_fallback": ""
         }));
     }
+    let policy = settings
+        .get("restricted_sessions_policy")
+        .and_then(Value::as_str)
+        .unwrap_or("legacy");
+    expand_location_sessions(&mut routes, policy);
     routes
+}
+
+fn expand_location_sessions(routes: &mut Value, policy: &str) {
+    for route in routes.as_array_mut().expect("validated routes") {
+        let route = route.as_object_mut().expect("validated route");
+        if route
+            .get("enable_restricted_sessions")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            let path = format!(
+                "{}/Sessions",
+                route["path"].as_str().unwrap().trim_end_matches('/')
+            );
+            route
+                .entry("children")
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .expect("validated children")
+                .push(json!({
+                    "path": path, "access_policy": policy, "access_log": false, "spa_fallback": ""
+                }));
+        }
+        if let Some(children) = route.get_mut("children") {
+            expand_location_sessions(children, policy);
+        }
+    }
 }
 
 fn source_subset(source: &Option<Vec<IpNet>>, target: &Option<Vec<IpNet>>) -> bool {
@@ -654,6 +692,7 @@ pub fn effective(
 ) -> Result<EffectiveAccess> {
     references(global, settings)?;
     let merged = merge(global, settings);
+    crate::nginx_render::validate_site(&merged)?;
     let name = policy_name(&merged, "legacy");
     let mut sources = policy(global, &name)?;
     let (profile, inherited_from) = if let Some((parent_name, parent)) = parent {

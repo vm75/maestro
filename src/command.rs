@@ -9,6 +9,14 @@ use tracing::info;
 
 use crate::models::CommandResult;
 
+#[cfg(feature = "linux")]
+pub(crate) fn executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    path.metadata()
+        .is_ok_and(|info| info.is_file() && info.permissions().mode() & 0o111 != 0)
+}
+
 #[derive(Clone)]
 pub struct CommandRunner {
     test_mode: bool,

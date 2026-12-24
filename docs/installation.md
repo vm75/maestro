@@ -206,7 +206,7 @@ failure during application can leave earlier files restored. Keep services stopp
 and review the error before retrying. Restoring an executable can roll back its
 version; package-manager records are not rolled back by the command.
 
-### Router-only upgrade command
+### Upgrade an Entware installation
 
 ```sh
 /opt/bin/maestro upgrade
@@ -241,8 +241,8 @@ hook and leaves the service stopped for administrator review; it never deletes
 existing persistent state or silently claims rollback of the installed binary.
 
 This is a separate CLI process, **not** an authenticated API/UI action.
-`upgrade` is rejected on native Linux and simulated test-mode runs. The
-upgrade requires a published stable IPK; prerelease tags and older tarball-only
+The Entware upgrade requires a live router and a published stable IPK.
+Prerelease tags and older tarball-only
 releases cannot be installed through this command.
 
 ### Router-only Toolbox packages
@@ -385,41 +385,94 @@ The service supports the usual Entware init actions:
 process and is used by the installed `post-mount` and `firewall-start` hooks.
 
 
-## Native Linux installation and boot autostart
+## Install from a Linux release
 
-The Linux release installer always installs Maestro as a systemd user service
-for the selected non-root account, enables it under the user's `default.target`,
-starts it immediately and enables lingering so it starts at boot without an
-interactive login. It requires a functioning systemd/logind user manager and
-user D-Bus session (on Debian/Ubuntu, install `dbus-user-session` if missing).
-The root-owned unit is at `/etc/systemd/user/maestro.service`; it is restricted
-to the selected account and enabled only for that account. The binary and
-optional helper remain root-owned. An existing installer-managed system service
-for the same account is stopped and disabled, then removed after successful
-user-service activation. Foreign services or a different workload account are
-not overwritten.
+The prebuilt x86-64 release is statically linked and includes the web UI. The
+installer requires Bash, curl with trusted CA certificates, coreutils, flock,
+and a working systemd/logind user manager and D-Bus session. System installation also requires sudo and
+visudo. The installer uses existing host tools and installs no distro packages.
 
-For a minimal install, omit `--backends all` from the example below. The installer
-also supports explicit backend preparation:
+Download the installer and its checksum from the latest stable release:
 
 ```bash
-sudo ./scripts/install-linux.sh --user YOUR_ACCOUNT --config /home/YOUR_ACCOUNT/.config/maestro/maestro.yaml --binary /absolute/path/maestro --initialize-config --backends all --dry-run
+release=https://github.com/vm75/maestro/releases/latest/download
+curl -fLO "$release/install-linux-release.sh"
+curl -fLO "$release/install-linux-release.sh.sha256"
+sha256sum -c install-linux-release.sh.sha256
 ```
 
-Review the plan and repeat without `--dry-run` to apply. Select `podman,docker,virtualization,incus,samba,nfs` individually or `all`. Omitting `--backends` preserves the minimal deployment behavior. `--skip-packages` verifies existing native packages without upgrading them. On Ubuntu/Debian the installer refreshes APT and installs native packages; on Arch it performs a synchronized full upgrade. It adds required Docker, libvirt and Incus groups, starts their socket/service units and prepares the workload user's D-Bus socket before Maestro starts. No external repositories are added. Docker and Incus group membership confers broad host control. Samba/NFS publication and Incus initialization remain explicit. The helper is independently optional (`--with-helper --helper /absolute/path/maestro-admin`); root-owned grants still default to deny. Package, group and daemon changes (including enabling lingering) are not rolled back after later failures.
+Choose one mode for the workload account:
 
-Run these commands as the workload account, not root:
+```bash
+# Personal install for the current account
+bash ./install-linux-release.sh
+
+# System install with the helper, for an existing non-root account
+sudo bash ./install-linux-release.sh --user YOUR_ACCOUNT
+```
+
+The personal install puts Maestro in `~/.local/bin` and enables its service and
+update timer in the user's systemd manager. They run while that manager is
+active. Starting them at boot before login requires systemd lingering.
+The system install puts Maestro in `/usr/local/bin` and installs
+`/usr/local/libexec/maestro-admin`, a scoped sudoers rule, and a root-owned
+policy that initially denies protected writes. It enables lingering and
+starts Maestro under the workload account. The update timer runs in the
+system manager so it can replace both root-owned binaries.
+
+Both modes preserve the private YAML and token under `~/.config/maestro`.
+Pass `--config /absolute/maestro.yaml` when adopting an existing custom
+configuration. Neither the server installation nor the update changes modes.
+Check the service with `systemctl --user status maestro.service` as the
+workload user. For a headless host, forward the default loopback port from your
+workstation and open <http://127.0.0.1:8080> with the token from
+`~/.config/maestro/token`:
 
 ```sh
-systemctl --user status maestro.service
-systemctl --user restart maestro.service
-journalctl --user -u maestro.service -f
+ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 your-ssh-user@server
 ```
 
-To stop Maestro and prevent its next boot start, run
-`systemctl --user disable --now maestro.service`. Lingering remains enabled
-because other user services may need it. The next installer run enables Maestro
-again.
+The timer checks GitHub daily for a newer stable release, verifies each
+download against its adjacent checksum, and restarts Maestro if it was
+running. The installer waits for the replacement daemon to bind its listener
+before completing a restart. System updates refresh the helper if it is
+installed and preserve its authorization state. The system timer trusts the
+Maestro GitHub release channel to provide executable root updates. Run
+`maestro upgrade` to check immediately
+using the installed update service and its recorded configuration. The CLI
+waits for the check to finish and points to the update log. The Entware
+options `--download-only` and `--no-backup` apply only to routers.
+
+| Action | Personal install | System install |
+| --- | --- | --- |
+| Upgrade now | `~/.local/bin/maestro upgrade` | `sudo /usr/local/bin/maestro upgrade` |
+| Disable automatic checks | `systemctl --user disable --now maestro-update.timer` | `sudo systemctl disable --now maestro-update.timer` |
+| Update log | `journalctl --user -u maestro-update.service` | `sudo journalctl -u maestro-update.service` |
+
+If you plan to use nginx, [initialize Maestro's private nginx configuration](linux.md#service-adapters-and-nginx-setup).
+
+### Install local files or provision backend packages
+
+Use the local installer, binaries, and adjacent checksums from the same
+release for offline deployments. For a system install with the helper, run:
+
+```bash
+sudo ./scripts/install-linux.sh --user YOUR_ACCOUNT \
+  --config /home/YOUR_ACCOUNT/.config/maestro/maestro.yaml \
+  --binary /absolute/path/to/maestro-release --initialize-config \
+  --helper /absolute/path/to/maestro-admin-release --dry-run
+```
+
+Review the plan and repeat without `--dry-run` to apply. The local installer
+also accepts `--user-mode` under the workload account for an offline personal
+install. Use the release downloader to set up automatic updates.
+
+The local installer can explicitly prepare
+`--backends podman,docker,virtualization,incus,samba,nfs` individually or
+with `--backends all`. On Arch this performs a synchronized full upgrade.
+With `--skip-packages`, it checks existing packages. Group and service
+changes can still occur for selected backends. Samba/NFS publication and
+Incus initialization remain explicit.
 
 ### Restore a portable router backup
 

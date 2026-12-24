@@ -112,6 +112,37 @@ jobs:
             echo "IPK publication is limited to stable SemVer releases."
           fi
 
+      - name: Set up Node for the Linux UI
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Build and verify the x86-64 static Linux release
+        env:
+          RUSTUP_TOOLCHAIN: 1.85.0
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          # Use musl headers for C dependencies and Rust's self-contained final linker inputs.
+          CC_x86_64_unknown_linux_musl=musl-gcc \
+            ./scripts/build-release.sh --linux-ui x86_64-unknown-linux-musl
+          install -m 0755 scripts/install-linux-release.sh dist/install-linux-release.sh
+          install -m 0755 scripts/install-linux.sh dist/maestro-install-linux-local.sh
+          cd dist
+          sha256sum install-linux-release.sh > install-linux-release.sh.sha256
+          sha256sum maestro-install-linux-local.sh > maestro-install-linux-local.sh.sha256
+          for asset in maestro-x86_64-unknown-linux-musl-linux-ui \
+            maestro-admin-x86_64-unknown-linux-musl maestro-mcp-stdio-x86_64-unknown-linux-musl; do
+            sha256sum -c "$asset.sha256"
+            headers=$(readelf -lW "$asset")
+            if awk '$1 == "INTERP" { found = 1 } END { exit !found }' <<< "$headers"; then
+              echo "$asset has a dynamic loader" >&2
+              exit 1
+            fi
+          done
+          test "$(./maestro-x86_64-unknown-linux-musl-linux-ui --version)" = "maestro ${GITHUB_REF_NAME#v}"
+
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -124,6 +155,8 @@ jobs:
             options+=(--prerelease)
           fi
           shopt -s nullglob
-          assets=(dist/*.tar.gz dist/*.sha256 dist/*.ipk)
+          assets=(dist/*.tar.gz dist/*.sha256 dist/*.ipk dist/*.sh \
+            dist/maestro-x86_64-unknown-linux-musl-linux-ui \
+            dist/maestro-admin-x86_64-unknown-linux-musl dist/maestro-mcp-stdio-x86_64-unknown-linux-musl)
           gh release create "$RELEASE_TAG" \
             "${assets[@]}" "${options[@]}"

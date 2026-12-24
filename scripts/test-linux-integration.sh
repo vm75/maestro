@@ -144,7 +144,7 @@ discovery=$(get /api/tools) || {
     echo "Linux tool discovery failed. Use a binary built with the linux feature." >&2
     exit 1
 }
-python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["tools"] and x["modules"], x' <<< "$discovery"
+python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["tools"] and x["modules"] and x["dependencies"]["nginx"] is True, x' <<< "$discovery"
 get /api/system/usage | python3 -c 'import json,sys; x=json.load(sys.stdin); assert "cpu" in x and "memory" in x, x'
 get /api/firewall | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["policy"]["enabled"] is False, x'
 
