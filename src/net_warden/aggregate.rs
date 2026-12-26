@@ -7,7 +7,7 @@ use chrono::{DateTime, Duration, Utc};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
-use crate::ban_attack::{AggregationConfig, BackendError, BanBackend, BanTarget};
+use crate::net_warden::{AggregationConfig, BackendError, BanBackend, BanTarget};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct RuleStats {
@@ -879,7 +879,7 @@ fn is_network_covered(network: IpNet, exceptions: &[IpNet]) -> bool {
 mod tests {
     use std::sync::Arc;
 
-    use crate::ban_attack::MemoryBanBackend;
+    use crate::net_warden::MemoryBanBackend;
 
     use super::*;
 

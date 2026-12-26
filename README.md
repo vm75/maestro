@@ -20,7 +20,7 @@ existing feature URLs and API calls remain compatible.
 | --- | --- |
 | **Nginx sites** | Manage domains, subdomains, reverse proxies, and subfolders with inherited settings, validation, and rollback. |
 | **HTTPS certificates** | Issue and renew through dehydrated using HTTP-01 or DNS-01; inspect certificates and clear stuck locks. |
-| **Ban Shield** | Detect log-based attacks, score IPs and subnets, and enforce escalating bans with allowlists and observe-only mode. |
+| **Net-Warden** | Detect log-based attacks, score IPs and subnets, and enforce escalating bans with allowlists and observe-only mode. |
 | **Entware services** | Start, stop, restart, enable, and disable services; inspect status and logs. |
 | **AdGuard Home** | Toggle protection and manage DNS rewrites without conflicting with nginx-managed names. |
 | **Wake-on-LAN** | Save LAN devices, check reachability, and send magic packets. |
@@ -136,7 +136,7 @@ services, sites, certificates, saved devices, and firewall policy.
 
 - **Nginx:** configure reusable listeners and source access rules in **Global settings**, then select them on sites. See [ingress and certificate windows](docs/nginx-ingress.md).
   **Setup quick reference** has offline profiles and route examples.
-- **Ban Shield:** evaluate rules with `observe_only` before enabling enforcement;
+- **Net-Warden:** evaluate rules with `observe_only` before enabling enforcement;
   tune thresholds and ban durations to suit your network.
 - **AdGuard Home:** configure its endpoint and credentials to enable integration.
 
@@ -148,7 +148,7 @@ security, nginx settings, and firewall tuning.
 | Guide | Contents |
 | --- | --- |
 | [Installation](docs/installation.md) | Packages, source builds, installer options, service commands |
-| [Configuration](docs/configuration.md) | YAML mappings, nginx settings, Ban Shield tuning, operational notes |
+| [Configuration](docs/configuration.md) | YAML mappings, nginx settings, Net-Warden tuning, operational notes |
 | [Phase 2 validation](docs/plans/proposed/modular-platform-ui-migration.md) | Remaining acceptance gates and reference parity ledger |
 | [Development](docs/development.md) | Prerequisites, local checks, certificate tests, API overview |
 | [Linux integration](docs/linux.md) | Real-service lab setup and smoke tests |

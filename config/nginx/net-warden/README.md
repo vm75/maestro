@@ -1,12 +1,12 @@
-# Maestro Ban Config integration
+# Maestro Net-Warden integration
 
-This folder holds the nginx side of Maestro's Ban Shield/Ban Config feature.
+This folder holds the nginx side of Maestro's Net-Warden feature.
 It is an intentional product integration and remains in version control. It
 contains reusable enforcement and logging policy, not deployed site data.
 
 ## Include boundaries
 
-- `conf.d/00-ban-shield.conf` loads `ban-shield/http.conf` once inside `http {}`.
+- `conf.d/00-net-warden.conf` loads `net-warden/http.conf` once inside `http {}`.
 - `http.conf` declares the rate/connection zones, stable log formats, classifiers,
   default access/trap logging, log-selection maps and request timeouts.
 - Generated HTTPS servers and the HTTP redirect include `server-guard.conf`.
@@ -25,7 +25,7 @@ The default destinations remain `<var_dir>/log/nginx/access.log`, `traps.log`
 and `unknown-host.log`, with `var_dir=/opt/var` unless overridden. `f2b_access`
 and `f2b_trap` retain their names and layouts: client IP is first, and trap
 records contain the quoted `trap="0|1"` and `badbot="0|1"` fields. Existing
-Ban Config rules select their log paths and regular expressions independently;
+Net-Warden rules select their log paths and regular expressions independently;
 this folder does not rewrite the saved rules or enable firewall enforcement.
 The engine regression test covers a trap record producing one immediate ban.
 
@@ -34,11 +34,11 @@ exceptions in `settings/security_trap_allow.conf` can permit a particular host
 and path but do not exempt blocked agents. Actual exceptions belong in the
 ignored deployment-settings override. The shipped exception file is empty.
 
-Healthcheck matching in `conf.d/00-access-log-map.conf` and the Ban Shield
+Healthcheck matching in `conf.d/00-access-log-map.conf` and the Net-Warden
 `log-conditions.conf` maps affect ordinary
 successful records only. Trap logs remain independent, and traps remain visible
 even on routes configured to suppress routine access records. nginx filtering
-and request limits remain active as configured; the Ban Shield firewall policy
+and request limits remain active as configured; the Net-Warden firewall policy
 has its own enabled state.
 
 The companion HTTP policy defines `wplogin`, `vaultwarden_login`, `global_rate`

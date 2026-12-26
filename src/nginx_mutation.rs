@@ -47,7 +47,7 @@ impl Snapshot {
             files.insert(config.nginx.root_dir.join("settings").join(name));
         }
         for name in [
-            "ban-shield/default-drop.conf",
+            "net-warden/default-drop.conf",
             "conf.d/00-ingress-access.conf",
             "snippets/tls-policy.conf",
         ] {

@@ -285,7 +285,7 @@ MAESTRO_LINUX_SMOKE_BIN=./target/release/maestro make test-linux
 ```
 
 The smoke test neither uses mocks nor touches the host's nginx configuration.
-It deliberately leaves the Ban Shield firewall policy **disabled**, does
+It deliberately leaves the Net-Warden firewall policy **disabled**, does
 not send WOL packets, and does not issue public certificates or change DNS.
 It is a real local integration smoke test, not exhaustive feature coverage.
 
@@ -296,7 +296,7 @@ Use `[nginx].prefix_path` when nginx's relative includes must resolve below
 a separate `-p` prefix. Certificate DNS-01 tests require a real DNS
 provider and a domain you control; `scripts/test-dehydrated.sh` exercises
 the dehydrated command against Let's Encrypt staging without changing Maestro's certificate store. HTTP-01 additionally requires a publicly reachable
-ACME challenge. Run real ipset/iptables Ban Shield enforcement only inside an
+ACME challenge. Run real ipset/iptables Net-Warden enforcement only inside an
 isolated Linux network namespace or a disposable VM: even
 `observe_only = true` can remove Maestro-owned firewall hooks during
 reconciliation. A local systemd unit does not automatically satisfy the
@@ -573,13 +573,13 @@ installer/helper modes remain acceptance requirements.
 
 ## Shared modules in the Svelte workspace
 
-Use **Web** for Maestro's private Nginx and certificates, **Ban Shield** for log-driven observation, and **Network** for Wake-on-LAN, AdGuard Home and WireGuard. Initialize the private Nginx tree before managing sites or certificate definitions. For the development lab, `make init-linux` prepares unprivileged ports and installs the certificate tools. Existing DNS hook environment values remain on the host; certificate issue/renew does not return hook diagnostics to the browser.
+Use **Web** for Maestro's private Nginx and certificates, **Net-Warden** for log-driven observation, and **Network** for Wake-on-LAN, AdGuard Home and WireGuard. Initialize the private Nginx tree before managing sites or certificate definitions. For the development lab, `make init-linux` prepares unprivileged ports and installs the certificate tools. Existing DNS hook environment values remain on the host; certificate issue/renew does not return hook diagnostics to the browser.
 
-Linux Ban Shield uses an in-process observation backend by default. With the optional root-owned ban_shield grant it enforces bans using a dedicated nftables input table. Set detection-rule log paths within the configured private Nginx log directory. AdGuard connection settings are persisted in the private state directory; no router dnsmasq/JFFS files are used by the session UI. For WireGuard, provision `/etc/wireguard/wg0.conf` as root and authorize the exact `wg-quick@wg0.service` unit in the optional root-owned helper policy before enabling start/stop. Peer management uses a separate root-owned wireguard_peers grant. Private keys and interface hooks stay on the host.
+Linux Net-Warden uses an in-process observation backend by default. With the optional root-owned net_warden grant it enforces bans using a dedicated nftables input table. Set detection-rule log paths within the configured private Nginx log directory. AdGuard connection settings are persisted in the private state directory; no router dnsmasq/JFFS files are used by the session UI. For WireGuard, provision `/etc/wireguard/wg0.conf` as root and authorize the exact `wg-quick@wg0.service` unit in the optional root-owned helper policy before enabling start/stop. Peer management uses a separate root-owned wireguard_peers grant. Private keys and interface hooks stay on the host.
 
 ### Opt-in network helper grants
 
-Install the updated `maestro-admin` binary and native `nftables` and `wireguard-tools` packages. As root, edit `/etc/maestro/admin-policy.json`, preserving the existing fields and grants, and set `"ban_shield": true` and `"wireguard_peers": true`. To enable WireGuard lifecycle, also add `"wg-quick@wg0.service"` to `system_units`. These flags default to false and helper installation preserves existing policies. Ban Shield owns only the reserved `inet maestro_ban_shield` table (INPUT hook, IPv4/IPv6, allowlist before bans, loopback excluded); it does not modify the rest of the host firewall. Before enforcement, allowlist your management IP, configure readable detection logs, and test in a disposable VM. Switching to observe/disabled removes the table; on crash the last table remains until reconciliation or explicit cleanup. Disable enforcement before revoking the grant or uninstalling the helper. A root administrator can remove the reserved table with `nft delete table inet maestro_ban_shield` if necessary.
+Install the updated `maestro-admin` binary and native `nftables` and `wireguard-tools` packages. As root, edit `/etc/maestro/admin-policy.json`, preserving the existing fields and grants, and set `"net_warden": true` and `"wireguard_peers": true`. To enable WireGuard lifecycle, also add `"wg-quick@wg0.service"` to `system_units`. These flags default to false and helper installation preserves existing policies. Net-Warden owns only the reserved `inet maestro_net_warden` table (INPUT hook, IPv4/IPv6, allowlist before bans, loopback excluded); it does not modify the rest of the host firewall. Before enforcement, allowlist your management IP, configure readable detection logs, and test in a disposable VM. Switching to observe/disabled removes the table; on crash the last table remains until reconciliation or explicit cleanup. Disable enforcement before revoking the grant or uninstalling the helper. A root administrator can remove the reserved table with `nft delete table inet maestro_net_warden` if necessary.
 
 WireGuard peer edits require an existing private root-owned `/etc/wireguard/wg0.conf` with `SaveConfig` disabled. Stop the interface before saving peers and start it afterwards to apply routes. The helper keeps the interface section and existing preshared keys for unchanged public keys, checks a revision before writing, and atomically replaces the private file. Peer comments may be normalized/removed; private keys and hooks are never editable or returned. New peers with preshared keys must be provisioned by the host administrator.
 

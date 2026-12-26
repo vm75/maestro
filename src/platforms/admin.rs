@@ -47,7 +47,7 @@ struct Policy {
     #[serde(default)]
     share_writes: bool,
     #[serde(default)]
-    ban_shield: bool,
+    net_warden: bool,
     #[serde(default)]
     wireguard_peers: bool,
 }
@@ -62,7 +62,7 @@ pub struct Probe {
     pub package_writes: bool,
     pub samba_password: bool,
     pub share_writes: bool,
-    pub ban_shield: bool,
+    pub net_warden: bool,
     pub wireguard_peers: bool,
 }
 
@@ -81,7 +81,7 @@ impl Probe {
             package_writes,
             samba_password,
             share_writes,
-            ban_shield: false,
+            net_warden: false,
             wireguard_peers: false,
         }
     }
@@ -95,7 +95,7 @@ impl Probe {
             package_writes: false,
             samba_password: false,
             share_writes: false,
-            ban_shield: false,
+            net_warden: false,
             wireguard_peers: false,
         }
     }
@@ -267,7 +267,7 @@ pub async fn network_operation(
     ensure!(
         matches!(
             operation,
-            "ban_shield_apply" | "wireguard_peers_read" | "wireguard_peers_write"
+            "net_warden_apply" | "wireguard_peers_read" | "wireguard_peers_write"
         ),
         "invalid network operation"
     );
@@ -331,7 +331,7 @@ pub async fn probe() -> Probe {
         policy.samba_password,
         policy.share_writes,
     );
-    result.ban_shield = policy.ban_shield && reference::program("nft").is_some();
+    result.net_warden = policy.net_warden && reference::program("nft").is_some();
     result.wireguard_peers = policy.wireguard_peers
         && reference::program("wg").is_some()
         && reference::program("wg-quick").is_some();

@@ -303,10 +303,10 @@ async fn update_dehydrated(State(state): State<AppState>) -> Result<Json<ApiMess
 async fn firewall_capability() -> Json<Value> {
     let probe = admin::probe().await;
     Json(
-        json!({"enforcement":probe.ban_shield,"reason":if probe.ban_shield {
+        json!({"enforcement":probe.net_warden,"reason":if probe.net_warden {
             "Authorized nftables enforcement"
         } else {
-            "Install nftables and authorize ban_shield in the root-owned helper policy"
+            "Install nftables and authorize net_warden in the root-owned helper policy"
         }}),
     )
 }
@@ -314,9 +314,9 @@ async fn update_firewall(
     State(state): State<AppState>,
     Json(policy): Json<FirewallPolicy>,
 ) -> Result<Json<FirewallPolicy>, ApiError> {
-    if policy.enabled && !policy.observe_only && !admin::probe().await.ban_shield {
+    if policy.enabled && !policy.observe_only && !admin::probe().await.net_warden {
         return Err(ApiError::bad_request(
-            "Ban Shield enforcement requires the authorized nftables helper",
+            "Net-Warden enforcement requires the authorized nftables helper",
         ));
     }
     firewall::update_policy(State(state), Json(policy)).await

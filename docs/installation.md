@@ -70,7 +70,7 @@ Linux is a fresh installation and has no migration procedure.
    Preserve JSON state, native nginx configuration, keys and certificates.
 4. Install the verified package. Use `maestro --config /opt/etc/maestro/maestro.yaml check-config`
    and `/opt/sbin/nginx -t`. Confirm configured paths and check the ASUS UI,
-   nginx, certificate renewals, WireGuard, AdGuard and BanShield.
+   nginx, certificate renewals, WireGuard, AdGuard and Net-Warden.
 5. On failure, stop the new daemon and restore the old binary and matching
    configuration/state from the independent backup before restarting it.
 

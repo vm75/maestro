@@ -605,17 +605,17 @@
       flex: 1
     }
 
-    /* Ban Shield follows the compact section styling used by Nginx settings. */
-    #view-firewall { --shield-gap: 16px }
+    /* Net-Warden follows the compact section styling used by Nginx settings. */
+    #view-firewall { --warden-gap: 16px }
     #view-firewall .card { border-radius: 6px; overflow: hidden; margin-bottom: 16px; min-width: 0 }
-    #view-firewall > .grid { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); gap: var(--shield-gap); align-items: stretch }
+    #view-firewall > .grid { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); gap: var(--warden-gap); align-items: stretch }
     #view-firewall > .grid > .card { grid-column: auto }
     #view-firewall h2, #view-firewall h3 { color: #fff }
     #view-firewall .card-head { padding: 12px 14px; border-bottom-color: #273b47 }
     #view-firewall .input { width: 100%; min-width: 0; box-sizing: border-box }
     #view-firewall .btn { flex-shrink: 0; white-space: nowrap }
-    #view-firewall .shield-input-row { display: flex; flex-wrap: nowrap; gap: 8px }
-    #view-firewall .shield-input-row .input { flex: 1 }
+    #view-firewall .warden-input-row { display: flex; flex-wrap: nowrap; gap: 8px }
+    #view-firewall .warden-input-row .input { flex: 1 }
     #allow-list { display: flex; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere }
     #allow-list .tag { max-width: 100%; box-sizing: border-box }
     #view-firewall .toolbar { flex-wrap: wrap; gap: 12px; align-items: flex-start }
@@ -624,25 +624,25 @@
     #view-firewall .toolbar .actions { justify-content: flex-end }
     #fw-tuning-source { font-size: 11px }
     #firewall-settings-form { display: grid; gap: 14px }
-    .shield-tuning-section { margin: 0; min-width: 0; padding: 14px; border: 1px solid var(--asus-border); border-radius: 6px; background: #23313a }
-    .shield-tuning-section legend { padding: 0 8px; color: #7ecfee; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase }
+    .warden-tuning-section { margin: 0; min-width: 0; padding: 14px; border: 1px solid var(--asus-border); border-radius: 6px; background: #23313a }
+    .warden-tuning-section legend { padding: 0 8px; color: #7ecfee; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase }
     #firewall-settings-form .form-grid { gap: 14px 16px; align-items: start }
     #firewall-settings-form .field { min-width: 0; display: flex; flex-direction: column }
     #firewall-settings-form label { min-height: 28px; display: flex; align-items: flex-end; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; line-height: 1.4 }
     #firewall-settings-form .hint { line-height: 1.5 }
     #firewall-settings-form > .actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid #3b4f5b }
-    .shield-health-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px }
-    .shield-health-heading h2 { margin: 0; font-size: 13px }
-    .shield-health-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 16px }
-    .shield-health-grid p { margin: 0; line-height: 1.6; overflow-wrap: anywhere }
-    .shield-health-label { display: block; color: var(--asus-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px }
+    .warden-health-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px }
+    .warden-health-heading h2 { margin: 0; font-size: 13px }
+    .warden-health-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 16px }
+    .warden-health-grid p { margin: 0; line-height: 1.6; overflow-wrap: anywhere }
+    .warden-health-label { display: block; color: var(--asus-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px }
     #fw-health { background: linear-gradient(135deg, #182832, #23313a); border-left: 3px solid var(--cyan) }
     #fw-health > .hint { margin: 12px 0 0; line-height: 1.5 }
     @media (max-width: 1050px) {
       #view-firewall > .grid { grid-template-columns: minmax(0, 1fr) }
     }
     @media (max-width: 600px) {
-      #firewall-settings-form .form-grid, .shield-health-grid { grid-template-columns: minmax(0, 1fr) }
+      #firewall-settings-form .form-grid, .warden-health-grid { grid-template-columns: minmax(0, 1fr) }
       #firewall-settings-form label { min-height: 0 }
       #view-firewall .toolbar .actions { justify-content: flex-start }
     }

@@ -1,7 +1,7 @@
 use std::{fs, net::IpAddr, sync::Arc, thread, time::Duration};
 
 use ipnet::IpNet;
-use maestro::ban_attack::{
+use maestro::net_warden::{
     AggregationConfig, BanEngine, BanTarget, Config, FileConfig, FirewallConfig, IpSetConfig,
     MemoryBanBackend, PersistentState, RuleConfig, StartAt,
 };
@@ -292,7 +292,7 @@ fn ban_persistence_saves_and_restores_bans_across_restarts() {
 fn graceful_shutdown_flushes_subthreshold_scores() {
     let dir = tempdir().unwrap();
     let log_path = dir.path().join("scores.log");
-    let state_path = dir.path().join("ban-attack-state.json");
+    let state_path = dir.path().join("net-warden-state.json");
     fs::write(
         &log_path,
         "failure ip=192.0.2.90\nfailure ip=192.0.2.90\nfailure ip=192.0.2.90\nfailure ip=192.0.2.90\n",

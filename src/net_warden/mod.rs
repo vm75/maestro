@@ -1,4 +1,4 @@
-//! `ban-attack` module for Maestro.
+//! `net-warden` module for Maestro.
 //!
 //! It tails configured files, screens rules with `regex-automata`'s hybrid
 //! lazy DFA, extracts named captures only after a match, aggregates failures by

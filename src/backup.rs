@@ -86,7 +86,7 @@ fn inputs(config: &AppConfig, config_path: &Path) -> Result<Vec<PathBuf>> {
             config.paths.data_dir.join("certificates.json"),
             config.paths.data_dir.join("wol-machines.json"),
             config.paths.data_dir.join("adguard.json"),
-            config.paths.data_dir.join("ban-attack-state.json"),
+            config.paths.data_dir.join("net-warden-state.json"),
             config.http_state_dir().join("http01-session.json"),
             config.http_state_dir().join("http01-status.json"),
             config.http_state_dir().join("http01-wan-owner.json"),

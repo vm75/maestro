@@ -117,7 +117,7 @@ const FIREWALL_UI: &[UiContribution] = &[contribution(
     "Security",
     30,
     "firewall",
-    "Ban Shield",
+    "Net-Warden",
     10,
     &["active_bans"],
 )];
@@ -154,7 +154,7 @@ const MODULES: &[ModuleSpec] = &[
     module("services", BOTH, &[], SERVICES_UI),
     module("nginx", BOTH, &[], NGINX_UI),
     module("certificates", BOTH, &[], CERTIFICATES_UI),
-    module("ban_shield", BOTH, &[], FIREWALL_UI),
+    module("net_warden", BOTH, &[], FIREWALL_UI),
     module("wol", BOTH, &[], WOL_UI),
     module("adguard", BOTH, &[], ADGUARD_UI),
     module("wireguard", BOTH, &[], WIREGUARD_UI),

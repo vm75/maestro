@@ -208,7 +208,7 @@ pub(crate) async fn verify_http_ownership(state: &AppState, global: &GlobalSetti
             .config
             .nginx
             .root_dir
-            .join("ban-shield/default-drop.conf"),
+            .join("net-warden/default-drop.conf"),
     ];
     let conflicts = unmanaged_http_listeners(&dump.stdout, &owned, &ports)?;
     if !conflicts.is_empty() {

@@ -22,7 +22,7 @@ reference. The main sections are:
 - `firewall` — matching, scoring, retention, subnet promotion, resource
   bounds, and command limits.
 
-The Ban Shield tab can edit the attack thresholds, score/promotion/reputation
+The Net-Warden tab can edit the attack thresholds, score/promotion/reputation
 retention, reputation-aware re-promotion threshold, and ban durations. Those
 edits are stored as an optional `tuning` override in `firewall-policy.json` and
 are applied to the running ban engine immediately. When no override exists,
@@ -60,7 +60,7 @@ subnets (carrier NAT, corporate egress, large hosting networks, or similar).
 
 Persistent JSON is written atomically. On routers, `paths.data_dir` defaults
 to `/opt/var/lib/maestro` and holds certificate definitions, Wake-on-LAN
-machines, Ban Shield state, AdGuard overrides and HTTP-01 recovery records.
+machines, Net-Warden state, AdGuard overrides and HTTP-01 recovery records.
 Firewall policy is stored beside the selected router YAML. Linux retains its
 existing storage layout. Nginx objects remain represented by nginx files
 and relative symlinks rather than a second database. Existing dehydrated
@@ -196,5 +196,5 @@ relocation; original link text and contents are saved in the private migration
 backup.
 NGINX site activation accepts matching relative or absolute links, and deployed
 certificate aliases retain their targets. Unexpected links in managed NGINX
-inputs and temporary paths are rejected. Router Ban Shield and the NGINX log viewer allow linked regular log files only within configured log roots; the resolved target is checked on each poll or open.
+inputs and temporary paths are rejected. Router Net-Warden and the NGINX log viewer allow linked regular log files only within configured log roots; the resolved target is checked on each poll or open.
 Backups include known linked router state and certificate targets. Router backup manifests map physical Entware and JFFS roots to the destination router; other relocated roots require explicit restore mappings. Restore continues to require safe real destination parents.

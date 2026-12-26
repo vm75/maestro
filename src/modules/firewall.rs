@@ -9,13 +9,13 @@ use ipnet::IpNet;
 use tokio::sync::{Mutex, RwLock};
 
 use crate::{
-    ban_attack::{
-        AggregationConfig, BanEngine, BanTarget, Config as BanAttackConfig, EngineHealth,
+    config::{AppConfig, days_to_seconds},
+    models::{BanRecord, FirewallPolicy, FirewallSettings, FirewallStatus, FirewallTuning},
+    net_warden::{
+        AggregationConfig, BanEngine, BanTarget, Config as NetWardenConfig, EngineHealth,
         EngineState, FileConfig, FirewallConfig as BanFirewallConfig,
         IpSetConfig as BanIpSetConfig, RuleConfig as BanRuleConfig, StartAt,
     },
-    config::{AppConfig, days_to_seconds},
-    models::{BanRecord, FirewallPolicy, FirewallSettings, FirewallStatus, FirewallTuning},
     storage::Stores,
 };
 
@@ -51,7 +51,7 @@ impl FirewallManager {
             tracing::warn!(%error, "firewall policy validation failed");
             return;
         }
-        if let Ok(ban_config) = self.build_ban_attack_config(&policy) {
+        if let Ok(ban_config) = self.build_net_warden_config(&policy) {
             if ban_config.files.is_empty() {
                 tracing::debug!("firewall policy enabled but no log files configured");
                 return;
@@ -61,7 +61,7 @@ impl FirewallManager {
                     *inner = Some(engine);
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "failed to start ban-attack engine");
+                    tracing::warn!(%error, "failed to start net-warden engine");
                 }
             }
         }
@@ -76,7 +76,7 @@ impl FirewallManager {
             tokio::task::spawn_blocking(move || handle.status())
                 .await
                 .ok()
-                .unwrap_or(Err(crate::ban_attack::Error::EngineStopped))
+                .unwrap_or(Err(crate::net_warden::Error::EngineStopped))
                 .map(Some)
         } else {
             Ok(None)
@@ -96,7 +96,7 @@ impl FirewallManager {
                     error_count: 1,
                     command_timeout_count: u64::from(matches!(
                         error,
-                        crate::ban_attack::Error::CommandTimeout
+                        crate::net_warden::Error::CommandTimeout
                     )),
                     dropped_line_count: 0,
                     set_capacity: 0,
@@ -186,8 +186,8 @@ impl FirewallManager {
             && !candidate.observe_only
         {
             anyhow::ensure!(
-                crate::platforms::admin::probe().await.ban_shield,
-                "Ban Shield enforcement requires nftables and the root-owned ban_shield grant"
+                crate::platforms::admin::probe().await.net_warden,
+                "Net-Warden enforcement requires nftables and the root-owned net_warden grant"
             );
             anyhow::ensure!(
                 candidate
@@ -197,12 +197,12 @@ impl FirewallManager {
                 "Enforcement requires at least one enabled detection rule with a log path"
             );
         }
-        let candidate_config = self.build_ban_attack_config(&candidate)?;
+        let candidate_config = self.build_net_warden_config(&candidate)?;
         if !candidate_config.files.is_empty() {
             if self.config.platform == crate::config::Platform::Asuswrt {
-                crate::ban_attack::validate_router_config(candidate_config)?;
+                crate::net_warden::validate_router_config(candidate_config)?;
             } else {
-                crate::ban_attack::validate_config(candidate_config)?;
+                crate::net_warden::validate_config(candidate_config)?;
             }
         }
         let previous = self.stores.firewall_policy.read().await.clone();
@@ -219,7 +219,7 @@ impl FirewallManager {
     }
 
     pub async fn update_policy(&self, policy: &FirewallPolicy) -> Result<()> {
-        let ban_config = self.build_ban_attack_config(policy)?;
+        let ban_config = self.build_net_warden_config(policy)?;
         let mut inner = self.inner.write().await;
         #[cfg(feature = "linux")]
         if self.config.platform == crate::config::Platform::Linux {
@@ -247,7 +247,7 @@ impl FirewallManager {
             let result = async {
                 if previous_enforced && !next_enforced {
                     crate::platforms::admin::network_operation(
-                        "ban_shield_apply",
+                        "net_warden_apply",
                         serde_json::json!({"enabled":false,"active":[],"exceptions":[]}),
                     )
                     .await?;
@@ -261,7 +261,7 @@ impl FirewallManager {
             if let Err(error) = result {
                 // Recover the previous backend and reconcile its persisted bans.
                 if previous.enabled {
-                    if let Ok(config) = self.build_ban_attack_config(&previous) {
+                    if let Ok(config) = self.build_net_warden_config(&previous) {
                         if !config.files.is_empty() {
                             *inner = self.start_engine(config).ok();
                         }
@@ -393,12 +393,12 @@ impl FirewallManager {
         })
     }
 
-    fn start_engine(&self, config: BanAttackConfig) -> Result<BanEngine, crate::ban_attack::Error> {
+    fn start_engine(&self, config: NetWardenConfig) -> Result<BanEngine, crate::net_warden::Error> {
         if self.config.platform == crate::config::Platform::Linux {
             if config.firewall.observe_only {
                 return BanEngine::start_with_backend(
                     config,
-                    Arc::new(crate::ban_attack::MemoryBanBackend::default()),
+                    Arc::new(crate::net_warden::MemoryBanBackend::default()),
                 );
             }
             #[cfg(feature = "linux")]
@@ -407,7 +407,7 @@ impl FirewallManager {
                 Arc::new(crate::platforms::admin::HelperBanBackend::default()),
             );
             #[cfg(not(feature = "linux"))]
-            return Err(crate::ban_attack::Error::Config(
+            return Err(crate::net_warden::Error::Config(
                 "Linux helper unavailable".into(),
             ));
         } else {
@@ -415,7 +415,7 @@ impl FirewallManager {
         }
     }
 
-    fn build_ban_attack_config(&self, policy: &FirewallPolicy) -> Result<BanAttackConfig> {
+    fn build_net_warden_config(&self, policy: &FirewallPolicy) -> Result<NetWardenConfig> {
         let tuning = self.effective_tuning(policy);
         let mut file_map: BTreeMap<PathBuf, Vec<BanRuleConfig>> = BTreeMap::new();
 
@@ -451,7 +451,7 @@ impl FirewallManager {
 
         // The engine owns its state.  In particular, do not share the old
         // `bans.json` file with Stores: it has a different schema.
-        let state_file = self.config.paths.data_dir.join("ban-attack-state.json");
+        let state_file = self.config.paths.data_dir.join("net-warden-state.json");
         let persistence_file = Some(
             if self.config.platform == crate::config::Platform::Asuswrt {
                 crate::util::trusted_file_path(&state_file)?
@@ -460,7 +460,7 @@ impl FirewallManager {
             },
         );
 
-        Ok(BanAttackConfig {
+        Ok(NetWardenConfig {
             poll_interval_ms: self.config.firewall.poll_interval_ms,
             regex_dfa_cache_bytes: self.config.firewall.regex_dfa_cache_bytes,
             regex_size_limit_bytes: self.config.firewall.regex_size_limit_bytes,
@@ -722,7 +722,7 @@ mod tests {
         }
 
         validate_policy(&policy).unwrap();
-        let engine_config = manager.build_ban_attack_config(&policy).unwrap();
-        crate::ban_attack::validate_config(engine_config).unwrap();
+        let engine_config = manager.build_net_warden_config(&policy).unwrap();
+        crate::net_warden::validate_config(engine_config).unwrap();
     }
 }

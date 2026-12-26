@@ -62,7 +62,7 @@ Keep a working LAN/VPN management session open and back up your nginx inputs and
 
 6. Verify enforcement
 
-   Test from your LAN, VPN, and mobile data, covering IPv4 and IPv6. Confirm private sites and backend ports are inaccessible externally while intended public sites work. Check Ban Shield is enforcing rather than observing, and review legitimate-client bans before tightening thresholds.
+   Test from your LAN, VPN, and mobile data, covering IPv4 and IPv6. Confirm private sites and backend ports are inaccessible externally while intended public sites work. Check Net-Warden is enforcing rather than observing, and review legitimate-client bans before tightening thresholds.
 
 Keep **Advanced global settings → Run nginx in background** enabled
 (`nginx_daemon = true`) for init.d operation. An existing explicit `false`

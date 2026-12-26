@@ -568,48 +568,48 @@ const BUNDLE: &[(&str, &str)] = &[
         include_str!("../config/nginx/conf.d/00-limit-policies.conf.jinja"),
     ),
     (
-        "ban-shield/access-logging.conf.jinja",
-        include_str!("../config/nginx/ban-shield/access-logging.conf.jinja"),
+        "net-warden/access-logging.conf.jinja",
+        include_str!("../config/nginx/net-warden/access-logging.conf.jinja"),
     ),
     (
-        "ban-shield/default-drop.conf.jinja",
-        include_str!("../config/nginx/ban-shield/default-drop.conf.jinja"),
+        "net-warden/default-drop.conf.jinja",
+        include_str!("../config/nginx/net-warden/default-drop.conf.jinja"),
     ),
     (
-        "ban-shield/http.conf",
-        include_str!("../config/nginx/ban-shield/http.conf"),
+        "net-warden/http.conf",
+        include_str!("../config/nginx/net-warden/http.conf"),
     ),
     (
-        "ban-shield/log-conditions.conf",
-        include_str!("../config/nginx/ban-shield/log-conditions.conf"),
+        "net-warden/log-conditions.conf",
+        include_str!("../config/nginx/net-warden/log-conditions.conf"),
     ),
     (
-        "ban-shield/log-formats.conf",
-        include_str!("../config/nginx/ban-shield/log-formats.conf"),
+        "net-warden/log-formats.conf",
+        include_str!("../config/nginx/net-warden/log-formats.conf"),
     ),
     (
-        "ban-shield/maps.conf",
-        include_str!("../config/nginx/ban-shield/maps.conf"),
+        "net-warden/maps.conf",
+        include_str!("../config/nginx/net-warden/maps.conf"),
     ),
     (
-        "ban-shield/security-trap-gate.conf",
-        include_str!("../config/nginx/ban-shield/security-trap-gate.conf"),
+        "net-warden/security-trap-gate.conf",
+        include_str!("../config/nginx/net-warden/security-trap-gate.conf"),
     ),
     (
-        "ban-shield/server-guard.conf",
-        include_str!("../config/nginx/ban-shield/server-guard.conf"),
+        "net-warden/server-guard.conf",
+        include_str!("../config/nginx/net-warden/server-guard.conf"),
     ),
     (
-        "ban-shield/zones.conf",
-        include_str!("../config/nginx/ban-shield/zones.conf"),
+        "net-warden/zones.conf",
+        include_str!("../config/nginx/net-warden/zones.conf"),
     ),
     (
         "conf.d/00-access-log-map.conf",
         include_str!("../config/nginx/conf.d/00-access-log-map.conf"),
     ),
     (
-        "conf.d/00-ban-shield.conf",
-        include_str!("../config/nginx/conf.d/00-ban-shield.conf"),
+        "conf.d/00-net-warden.conf",
+        include_str!("../config/nginx/conf.d/00-net-warden.conf"),
     ),
     (
         "conf.d/00-pwa-cache-map.conf.jinja",
@@ -1029,7 +1029,7 @@ pub fn shared_files(
         let runtime = name == "nginx.conf.jinja"
             || name == "resolver.conf.jinja"
             || name.starts_with("conf.d/")
-            || name.starts_with("ban-shield/")
+            || name.starts_with("net-warden/")
             || [
                 "snippets/ssl.conf.jinja",
                 "snippets/acme-challenge.conf.jinja",
@@ -1387,7 +1387,7 @@ pub async fn bootstrap(config: &crate::config::AppConfig) -> Result<bool> {
     }
     // Refresh the managed rejection server on upgrade, even if nginx.conf is current.
     // Retain administrator-authored fragments and saved inputs.
-    let default_drop = root.join("ban-shield/default-drop.conf");
+    let default_drop = root.join("net-warden/default-drop.conf");
     files.retain(|path, content| {
         if path == &config.nginx.config_path {
             return !main_unchanged;
@@ -1572,7 +1572,7 @@ mod tests {
         )
         .unwrap();
         assert!(bootstrap(&config).await.unwrap());
-        let rejection = config.nginx.root_dir.join("ban-shield/default-drop.conf");
+        let rejection = config.nginx.root_dir.join("net-warden/default-drop.conf");
         let generated = fs::read_to_string(&rejection).unwrap();
         assert!(generated.contains("ssl_reject_handshake on;"));
         assert!(!generated.contains("ssl_certificate"));

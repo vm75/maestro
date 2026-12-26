@@ -20,10 +20,10 @@ use super::{
     reference::{self, Request, Response},
     trusted_component,
 };
-use crate::ban_attack::ReconcileReport;
-use crate::ban_attack::{BackendError, BanBackend, BanTarget};
+use crate::net_warden::ReconcileReport;
+use crate::net_warden::{BackendError, BanBackend, BanTarget};
 
-const NFT_TABLE: &str = "maestro_ban_shield";
+const NFT_TABLE: &str = "maestro_net_warden";
 const WG_PATH: &str = "/etc/wireguard/wg0.conf";
 const MAX_NETWORKS: usize = 8192;
 const MAX_PEERS: usize = 256;
@@ -147,7 +147,7 @@ fn apply_firewall(
             .enable_all()
             .build()
             .map_err(|e| BackendError(e.to_string()))?;
-        rt.block_on(network_operation("ban_shield_apply", args))
+        rt.block_on(network_operation("net_warden_apply", args))
             .map(|_| ())
             .map_err(|e| BackendError(e.to_string()))
     })
@@ -517,7 +517,7 @@ async fn peers_write(mut input: PeerInput) -> Result<Value> {
 
 pub(super) async fn execute(request: Request, policy: &Policy) -> Response {
     let allowed = match request.operation.as_str() {
-        "ban_shield_apply" => policy.ban_shield,
+        "net_warden_apply" => policy.net_warden,
         "wireguard_peers_read" | "wireguard_peers_write" => policy.wireguard_peers,
         _ => false,
     };
@@ -531,7 +531,7 @@ pub(super) async fn execute(request: Request, policy: &Policy) -> Response {
     }
     let result: Result<Value> = async {
         match request.operation.as_str() {
-            "ban_shield_apply" => {
+            "net_warden_apply" => {
                 firewall(
                     serde_json::from_value(request.arguments)
                         .map_err(|_| anyhow::anyhow!("invalid firewall arguments"))?,
@@ -597,7 +597,7 @@ mod tests {
         }))
         .unwrap();
         for operation in [
-            "ban_shield_apply",
+            "net_warden_apply",
             "wireguard_peers_read",
             "wireguard_peers_write",
         ] {

@@ -605,17 +605,17 @@
       flex: 1
     }
 
-    /* Ban Shield follows the compact section styling used by Nginx settings. */
-    #view-firewall { --shield-gap: 16px }
+    /* Net-Warden follows the compact section styling used by Nginx settings. */
+    #view-firewall { --warden-gap: 16px }
     #view-firewall .card { border-radius: 6px; overflow: hidden; margin-bottom: 16px; min-width: 0 }
-    #view-firewall > .grid { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); gap: var(--shield-gap); align-items: stretch }
+    #view-firewall > .grid { grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); gap: var(--warden-gap); align-items: stretch }
     #view-firewall > .grid > .card { grid-column: auto }
     #view-firewall h2, #view-firewall h3 { color: #fff }
     #view-firewall .card-head { padding: 12px 14px; border-bottom-color: #273b47 }
     #view-firewall .input { width: 100%; min-width: 0; box-sizing: border-box }
     #view-firewall .btn { flex-shrink: 0; white-space: nowrap }
-    #view-firewall .shield-input-row { display: flex; flex-wrap: nowrap; gap: 8px }
-    #view-firewall .shield-input-row .input { flex: 1 }
+    #view-firewall .warden-input-row { display: flex; flex-wrap: nowrap; gap: 8px }
+    #view-firewall .warden-input-row .input { flex: 1 }
     #allow-list { display: flex; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere }
     #allow-list .tag { max-width: 100%; box-sizing: border-box }
     #view-firewall .toolbar { flex-wrap: wrap; gap: 12px; align-items: flex-start }
@@ -624,25 +624,25 @@
     #view-firewall .toolbar .actions { justify-content: flex-end }
     #fw-tuning-source { font-size: 11px }
     #firewall-settings-form { display: grid; gap: 14px }
-    .shield-tuning-section { margin: 0; min-width: 0; padding: 14px; border: 1px solid var(--asus-border); border-radius: 6px; background: #23313a }
-    .shield-tuning-section legend { padding: 0 8px; color: #7ecfee; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase }
+    .warden-tuning-section { margin: 0; min-width: 0; padding: 14px; border: 1px solid var(--asus-border); border-radius: 6px; background: #23313a }
+    .warden-tuning-section legend { padding: 0 8px; color: #7ecfee; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase }
     #firewall-settings-form .form-grid { gap: 14px 16px; align-items: start }
     #firewall-settings-form .field { min-width: 0; display: flex; flex-direction: column }
     #firewall-settings-form label { min-height: 28px; display: flex; align-items: flex-end; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; line-height: 1.4 }
     #firewall-settings-form .hint { line-height: 1.5 }
     #firewall-settings-form > .actions { justify-content: flex-end; padding-top: 12px; border-top: 1px solid #3b4f5b }
-    .shield-health-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px }
-    .shield-health-heading h2 { margin: 0; font-size: 13px }
-    .shield-health-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 16px }
-    .shield-health-grid p { margin: 0; line-height: 1.6; overflow-wrap: anywhere }
-    .shield-health-label { display: block; color: var(--asus-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px }
+    .warden-health-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px }
+    .warden-health-heading h2 { margin: 0; font-size: 13px }
+    .warden-health-grid { display: grid; grid-template-columns: 1fr 2fr; gap: 16px }
+    .warden-health-grid p { margin: 0; line-height: 1.6; overflow-wrap: anywhere }
+    .warden-health-label { display: block; color: var(--asus-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 4px }
     #fw-health { background: linear-gradient(135deg, #182832, #23313a); border-left: 3px solid var(--cyan) }
     #fw-health > .hint { margin: 12px 0 0; line-height: 1.5 }
     @media (max-width: 1050px) {
       #view-firewall > .grid { grid-template-columns: minmax(0, 1fr) }
     }
     @media (max-width: 600px) {
-      #firewall-settings-form .form-grid, .shield-health-grid { grid-template-columns: minmax(0, 1fr) }
+      #firewall-settings-form .form-grid, .warden-health-grid { grid-template-columns: minmax(0, 1fr) }
       #firewall-settings-form label { min-height: 0 }
       #view-firewall .toolbar .actions { justify-content: flex-start }
     }
@@ -1574,7 +1574,7 @@
       <div class="tab rh-tab" data-view="nginx">Nginx</div>
       <div class="tab rh-tab" data-view="certificates">Certificates</div>
       <div class="tab rh-tab" data-view="wol">Wake-on-LAN</div>
-      <div class="tab rh-tab" data-view="firewall">Ban Shield</div>
+      <div class="tab rh-tab" data-view="firewall">Net-Warden</div>
       <div class="tab rh-tab" data-view="adguard">AdGuard</div>
       <div class="tab rh-tab" data-view="wireguard">WireGuard</div>
     </div>
@@ -1591,7 +1591,7 @@
       <div class="tab rh-tab" data-view="nginx" data-sidebar>Nginx</div>
       <div class="tab rh-tab" data-view="certificates" data-sidebar>Certificates</div>
       <div class="tab rh-tab" data-view="wol" data-sidebar>Wake-on-LAN</div>
-      <div class="tab rh-tab" data-view="firewall" data-sidebar>Ban Shield</div>
+      <div class="tab rh-tab" data-view="firewall" data-sidebar>Net-Warden</div>
       <div class="tab rh-tab" data-view="adguard" data-sidebar>AdGuard</div>
       <div class="tab rh-tab" data-view="wireguard" data-sidebar>WireGuard</div>
     </div>
@@ -1960,7 +1960,7 @@
 
       <section class="view" id="view-firewall">
         <div class="card pad" id="fw-health" style="margin-bottom:12px">
-          <h2 style="margin-top:0;font-size:13px">Ban shield performance</h2>
+          <h2 style="margin-top:0;font-size:13px">Net-Warden performance</h2>
           <p>Loading firewall health…</p>
         </div>
         <div class="grid">
@@ -1976,7 +1976,7 @@
             </div>
             <hr style="border:0;border-top:1px solid #2a4050;margin:14px 0">
             <h3 style="font-size:13px">Allowlist</h3>
-            <div class="shield-input-row"><input class="input" aria-label="Network to allow" id="allow-network" placeholder="192.168.1.0/24"><button
+            <div class="warden-input-row"><input class="input" aria-label="Network to allow" id="allow-network" placeholder="192.168.1.0/24"><button
                 class="btn" onclick="addAllowlist()">Add</button></div>
             <div id="allow-list" style="margin-top:8px"></div>
             <hr style="border:0;border-top:1px solid #2a4050;margin:14px 0">
@@ -2013,7 +2013,7 @@
           </div>
           <div class="notice warn">Score retention and subnet promotion memory must outlast the minimum subnet ban; reputation retention must outlast the maximum ban. The strict preset is intentionally less forgiving and may block shared hosting or carrier networks when multiple clients share a subnet.</div>
           <form id="firewall-settings-form" class="form" onsubmit="saveFirewallSettings(event)">
-            <fieldset class="shield-tuning-section"><legend>Detection thresholds</legend>
+            <fieldset class="warden-tuning-section"><legend>Detection thresholds</legend>
               <div class="form-grid">
               <div class="field"><label for="fw-ip_failures">IP failure threshold</label><input class="input" type="number" min="1" id="fw-ip_failures" name="ip_failures" required></div>
               <div class="field"><label for="fw-subnet_failures">Subnet score threshold</label><input class="input" type="number" min="1" id="fw-subnet_failures" name="subnet_failures" required></div>
@@ -2021,14 +2021,14 @@
               <div class="field"><label for="fw-reputation_repromote_after_offenses">Prior subnet offenses before fast re-promotion</label><input class="input" type="number" min="1" id="fw-reputation_repromote_after_offenses" name="reputation_repromote_after_offenses" required><span class="hint">1 means a previously promoted subnet is re-banned when one address reaches the IP threshold.</span></div>
               </div>
             </fieldset>
-            <fieldset class="shield-tuning-section"><legend>Memory and retention</legend>
+            <fieldset class="warden-tuning-section"><legend>Memory and retention</legend>
               <div class="form-grid">
               <div class="field"><label for="fw-score_retention_days">Score retention (days)</label><input class="input" type="number" min="1" id="fw-score_retention_days" name="score_retention_days" required></div>
               <div class="field"><label for="fw-subnet_promotion_window_days">Subnet promotion memory (days)</label><input class="input" type="number" min="1" id="fw-subnet_promotion_window_days" name="subnet_promotion_window_days" required></div>
               <div class="field"><label for="fw-reputation_retention_days">Reputation retention (days)</label><input class="input" type="number" min="1" id="fw-reputation_retention_days" name="reputation_retention_days" required></div>
               </div>
             </fieldset>
-            <fieldset class="shield-tuning-section"><legend>Ban durations</legend>
+            <fieldset class="warden-tuning-section"><legend>Ban durations</legend>
               <div class="form-grid">
               <div class="field"><label for="fw-subnet_ban_days">Minimum subnet ban (days)</label><input class="input" type="number" min="1" id="fw-subnet_ban_days" name="subnet_ban_days" required></div>
               <div class="field"><label for="fw-first_ban_days">First ban (days)</label><input class="input" type="number" min="1" id="fw-first_ban_days" name="first_ban_days" required></div>
@@ -2067,7 +2067,7 @@
           <aside class="route-policy-guide" aria-label="Route policy help and examples">
             <h4>Override settings for part of an app</h4>
             <p>Each object selects a path and overrides only the settings you provide. Other values inherit the site's effective settings. For a subfolder mounted at <code>/music/</code>, a policy for <code>/api</code> applies to <code>/music/api</code>.</p>
-            <h4>Assign a request budget</h4><p>Define named limit policies in Global settings, then set <code>"limit_policy":"assets"</code> on a route. Omission inherits from the parent, including nested children; <code>"default"</code> restores the original Ban Shield budget. A policy replaces both base limits. Different names use independent per-IP accounting; the same name shares a budget across sites. The existing <code>rate_limit</code> still adds a supplemental request limit only where specified.</p>
+            <h4>Assign a request budget</h4><p>Define named limit policies in Global settings, then set <code>"limit_policy":"assets"</code> on a route. Omission inherits from the parent, including nested children; <code>"default"</code> restores the original Net-Warden budget. A policy replaces both base limits. Different names use independent per-IP accounting; the same name shares a budget across sites. The existing <code>rate_limit</code> still adds a supplemental request limit only where specified.</p>
             <h4>Choose how a path matches</h4>
             <p><code>match</code> defaults to <code>"prefix"</code> and covers paths starting with the supplied path. Use <code>"exact"</code> for one URL, <code>"regex"</code> for a case-sensitive pattern, or <code>"regex_i"</code> for a case-insensitive pattern. Query strings are not part of the path match.</p>
             <h4>Keep administration on the LAN</h4>
@@ -2258,11 +2258,11 @@
 
     function stopAdguardPolling() { clearInterval(adguardPollingTimer); adguardPollingTimer = undefined; }
     function startAdguardPolling() { stopAdguardPolling(); adguardPollingTimer = setInterval(() => { if (state.view === 'adguard') loadAdguardStatusOnly(); }, 15000); }
-    const titles = { dashboard: ['Dashboard', 'Router status at a glance'], services: ['Services', 'Manage services'], nginx: ['Nginx', 'Virtual hosts, subdomains and subfolders'], certificates: ['Certificates', "Let's Encrypt issuance and renewal"], wol: ['Wake-on-LAN', 'Maintain and wake LAN machines'], firewall: ['Ban Shield', 'Lightweight hybrid-DFA intrusion blocking'], adguard: ['AdGuard Home', 'Manage AdGuard Home integration'], wireguard: ['WireGuard', 'Manage WireGuard VPN Interface and Peers'] };
+    const titles = { dashboard: ['Dashboard', 'Router status at a glance'], services: ['Services', 'Manage services'], nginx: ['Nginx', 'Virtual hosts, subdomains and subfolders'], certificates: ['Certificates', "Let's Encrypt issuance and renewal"], wol: ['Wake-on-LAN', 'Maintain and wake LAN machines'], firewall: ['Net-Warden', 'Lightweight hybrid-DFA intrusion blocking'], adguard: ['AdGuard Home', 'Manage AdGuard Home integration'], wireguard: ['WireGuard', 'Manage WireGuard VPN Interface and Peers'] };
 
     // This manifest mirrors GET /api/modules, so offline navigation still works
     // when the API is initially unreachable.
-    const MAESTRO_FALLBACK_MODULES = [{"id":"services","availability":"ready","ui":[{"tab":"services","tab_label":"Services","tab_order":10,"section":"services","section_label":"Services","section_order":10,"dashboard_widgets":["services"]}]},{"id":"nginx","availability":"ready","ui":[{"tab":"web","tab_label":"Web","tab_order":20,"section":"nginx","section_label":"Nginx","section_order":10,"dashboard_widgets":["nginx"]}]},{"id":"certificates","availability":"ready","ui":[{"tab":"web","tab_label":"Web","tab_order":20,"section":"certificates","section_label":"Certificates","section_order":20,"dashboard_widgets":["certificates"]}]},{"id":"ban_shield","availability":"ready","ui":[{"tab":"security","tab_label":"Security","tab_order":30,"section":"firewall","section_label":"Ban Shield","section_order":10,"dashboard_widgets":["active_bans"]}]},{"id":"wol","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"wol","section_label":"Wake-on-LAN","section_order":10,"dashboard_widgets":[]}]},{"id":"adguard","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"adguard","section_label":"AdGuard Home","section_order":20,"dashboard_widgets":[]}]},{"id":"wireguard","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"wireguard","section_label":"WireGuard","section_order":30,"dashboard_widgets":[]}]}];
+    const MAESTRO_FALLBACK_MODULES = [{"id":"services","availability":"ready","ui":[{"tab":"services","tab_label":"Services","tab_order":10,"section":"services","section_label":"Services","section_order":10,"dashboard_widgets":["services"]}]},{"id":"nginx","availability":"ready","ui":[{"tab":"web","tab_label":"Web","tab_order":20,"section":"nginx","section_label":"Nginx","section_order":10,"dashboard_widgets":["nginx"]}]},{"id":"certificates","availability":"ready","ui":[{"tab":"web","tab_label":"Web","tab_order":20,"section":"certificates","section_label":"Certificates","section_order":20,"dashboard_widgets":["certificates"]}]},{"id":"net_warden","availability":"ready","ui":[{"tab":"security","tab_label":"Security","tab_order":30,"section":"firewall","section_label":"Net-Warden","section_order":10,"dashboard_widgets":["active_bans"]}]},{"id":"wol","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"wol","section_label":"Wake-on-LAN","section_order":10,"dashboard_widgets":[]}]},{"id":"adguard","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"adguard","section_label":"AdGuard Home","section_order":20,"dashboard_widgets":[]}]},{"id":"wireguard","availability":"ready","ui":[{"tab":"network","tab_label":"Network","tab_order":40,"section":"wireguard","section_label":"WireGuard","section_order":30,"dashboard_widgets":[]}]}];
     let rhModuleCatalog = MAESTRO_FALLBACK_MODULES;
     function rhGroupFor(view) {
       if (view === 'dashboard') return 'dashboard';
@@ -2625,7 +2625,7 @@
       ['spa_fallback', 'SPA fallback URI', 'text', ''], ['rewrite_to', 'Rewrite URI', 'text', ''], ['cors_origin', 'CORS origin', 'text', '']
     ];
     const nginxSettingHelp = {
-      limit_policy: 'Named request and concurrent-request budget from Global settings. Blank inherits; default restores Ban Shield 30r/s, burst 60, immediate, 30 concurrent. Different names have independent per-IP budgets; reusing a name shares its budget.',
+      limit_policy: 'Named request and concurrent-request budget from Global settings. Blank inherits; default restores Net-Warden 30r/s, burst 60, immediate, 30 concurrent. Different names have independent per-IP budgets; reusing a name shares its budget.',
       enable_lanonly: 'Allow only clients listed in Global settings → Allowed client IPs / CIDRs. A parent domain’s LAN restriction also applies to its subfolders.',
       enable_subfolders: 'Domain only: load enabled child apps at paths such as /music/. Subdomains are configured separately.',
       disable_root: 'Domain only: return 404 for requests outside enabled subfolders and ACME routes. Set No to expose the root app’s upstream and proxy settings.',
@@ -3604,7 +3604,7 @@
           ? `<span class="status warn">Needs attention</span><div class="muted" style="margin-top:4px">${h.dropped_line_count.toLocaleString()} dropped log lines · ${h.command_timeout_count.toLocaleString()} command timeouts · ${h.error_count.toLocaleString()} errors${tuningNeedsHardening ? ' · Retention is not long enough to preserve hardening across configured bans; save updated tuning.' : ''}${h.last_error ? ' · Last error: ' + esc(h.last_error) : ''}</div>`
           : '<span class="status ok">Healthy</span><div class="muted" style="margin-top:4px">No dropped lines, timeouts, or errors reported</div>';
         health.style.borderColor = (h.state === 'degraded' || tuningNeedsHardening) ? '#7a6127' : '';
-        health.innerHTML = `<div class="shield-health-heading"><h2>Ban Shield performance</h2><span class="status">${esc(h.state)}</span></div><div class="shield-health-grid"><p><span class="shield-health-label">Set usage</span>${utilization}</p><div><span class="shield-health-label">Engine health</span>${healthSummary}</div></div><p class="hint">IP threshold ${t.ip_failures}; score memory ${t.score_retention_days}d; subnet ban minimum ${t.subnet_ban_days}d. Active-ban capacity is 8,192; investigate if usage reaches the thousands or health counters increase.</p>`;
+        health.innerHTML = `<div class="warden-health-heading"><h2>Net-Warden performance</h2><span class="status">${esc(h.state)}</span></div><div class="warden-health-grid"><p><span class="warden-health-label">Set usage</span>${utilization}</p><div><span class="warden-health-label">Engine health</span>${healthSummary}</div></div><p class="hint">IP threshold ${t.ip_failures}; score memory ${t.score_retention_days}d; subnet ban minimum ${t.subnet_ban_days}d. Active-ban capacity is 8,192; investigate if usage reaches the thousands or health counters increase.</p>`;
         document.getElementById('allow-list').innerHTML = p.allowlist.length ? p.allowlist.map(n => `<span class="tag">${esc(n)} <button class="btn small" onclick="removeAllowlist('${encodeURIComponent(n)}')">×</button></span>`).join('') : '<span class="muted">No allowlist entries</span>';
         document.getElementById('rules-body').innerHTML = p.rules.length ? p.rules.map(r => { const rs = (state.firewall.snapshot.rule_stats || []).find(([name]) => name === r.name); const matchCount = rs ? rs[1].match_count : null; const banCount = rs ? rs[1].ban_count : null; const statsHtml = matchCount !== null ? `${matchCount.toLocaleString()} hit(s) · ${banCount.toLocaleString()} ban(s)` : '<span class="muted">—</span>'; return `<tr><td><strong>${esc(r.name)}</strong> ${status(r.enabled, 'Enabled', 'Disabled')}</td><td>weight ${r.weight}<br><span class="muted">${Math.ceil(s.global_threshold / r.weight)} hit(s) from zero</span></td><td>${statsHtml}</td><td><div class="row-actions"><button class="btn small" onclick="editRule('${r.id}')">Edit</button><button class="btn small danger" onclick="deleteRule('${r.id}')">Delete</button></div></td></tr>`; }).join('') : emptyRow(4);
       } catch (e) { toast(e.message, true) }

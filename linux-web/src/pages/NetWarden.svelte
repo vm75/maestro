@@ -38,7 +38,7 @@
     controller?.abort(); const active = new AbortController(); controller = active
     loading = true; error = ''
     try { const [value, grant] = await Promise.all([request<Firewall>('/api/shared/firewall?include_bans=false', { signal: active.signal }), request<{enforcement: boolean; reason: string}>('/api/shared/firewall/capability', {signal: active.signal})]); if (!active.signal.aborted) { status = value; capability = grant; policyText = JSON.stringify(value.policy, null, 2) } }
-    catch (failure) { if (!active.signal.aborted) error = failure instanceof Error ? failure.message : 'Ban Shield unavailable' }
+    catch (failure) { if (!active.signal.aborted) error = failure instanceof Error ? failure.message : 'Net-Warden unavailable' }
     finally { if (!active.signal.aborted) {loading = false;if(bansOpen)await loadBans()} }
   }
   let busy = $state(false)
@@ -87,7 +87,7 @@
 {#if actionMessage}<p class="status-inline" role="status">{actionMessage}</p>{/if}
 {#if error}<p class="error-inline" role="alert">{error}</p>{/if}
 <section class="panel">
-  <div class="resource-heading"><h2>Ban Shield performance</h2><button class="small-button" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+  <div class="resource-heading"><h2>Net-Warden performance</h2><button class="small-button" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
   {#if status}<dl class="shared-stats"><div><dt>Active bans</dt><dd>{status.snapshot.active_ban_count}</dd></div><div><dt>IP bans</dt><dd>{status.snapshot.banned_ips?.length ?? '—'}</dd></div><div><dt>Subnet bans</dt><dd>{status.snapshot.banned_subnets?.length ?? '—'}</dd></div><div><dt>Detection rules</dt><dd>{status.policy.rules.length}</dd></div></dl>
   <p>Engine: <strong>{status.health.state}</strong> · {status.health.error_count || status.health.dropped_line_count || status.health.command_timeout_count || retentionWarning || status.health.last_error ? 'Needs attention' : 'Healthy'}</p>
   <p class="muted">Set usage: {status.health.set_capacity ? status.health.set_entries + ' / ' + status.health.set_capacity + ' (' + (100*status.health.set_entries/status.health.set_capacity).toFixed(2) + '%)' : 'Unavailable'}</p>
@@ -104,7 +104,7 @@
     </div>
     {#if allowWrites}
     <form class="panel-toolbar" onsubmit={e => { e.preventDefault(); void mutate('/allowlist', 'POST', {network: network.trim().includes('/') ? network.trim() : network.trim() + (network.includes(':') ? '/128' : '/32')}) }}>
-      <div class="form-field search-field"><label for="bs-allowlist-net">Network (CIDR)</label><input id="bs-allowlist-net" bind:value={network} placeholder="192.0.2.0/24" required /></div>
+      <div class="form-field search-field"><label for="nw-allowlist-net">Network (CIDR)</label><input id="nw-allowlist-net" bind:value={network} placeholder="192.0.2.0/24" required /></div>
       <button disabled={busy}>Add allowlist entry</button>
     </form>
     <div class="panel-actions panel-actions-top">
@@ -125,9 +125,9 @@
     {#if allowWrites}<form class="subsection form-stack" onsubmit={e => { e.preventDefault(); void mutate('/bans', 'POST', {network: banNetwork, seconds, reason}) }}>
       <h3>Manual ban</h3>
       <div class="form-grid">
-        <div class="form-field"><label for="bs-ban-net">Network (CIDR)</label><input id="bs-ban-net" bind:value={banNetwork} required /></div>
-        <div class="form-field"><label for="bs-ban-dur">Duration (seconds)</label><input id="bs-ban-dur" type="number" min="60" bind:value={seconds} required /></div>
-        <div class="form-field"><label for="bs-ban-reason">Reason</label><input id="bs-ban-reason" bind:value={reason} required /></div>
+        <div class="form-field"><label for="nw-ban-net">Network (CIDR)</label><input id="nw-ban-net" bind:value={banNetwork} required /></div>
+        <div class="form-field"><label for="nw-ban-dur">Duration (seconds)</label><input id="nw-ban-dur" type="number" min="60" bind:value={seconds} required /></div>
+        <div class="form-field"><label for="nw-ban-reason">Reason</label><input id="nw-ban-reason" bind:value={reason} required /></div>
       </div>
       <div class="form-actions"><button class="primary" disabled={busy || !status.policy.enabled}>Record manual ban</button></div>
     </form>{/if}

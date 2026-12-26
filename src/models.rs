@@ -5,7 +5,7 @@ use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::ban_attack::{EngineHealth, Snapshot};
+use crate::net_warden::{EngineHealth, Snapshot};
 
 fn utc_now() -> DateTime<Utc> {
     Utc::now()

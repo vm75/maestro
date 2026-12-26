@@ -16,7 +16,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::ban_attack::{
+use crate::net_warden::{
     Config, Error,
     aggregate::{Aggregator, BanTransition, Snapshot},
     backend::{BanBackend, BanTarget, CommandIpSet},
@@ -121,7 +121,7 @@ impl BanEngine {
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
 
         let join = thread::Builder::new()
-            .name("ban-attack".to_owned())
+            .name("net-warden".to_owned())
             .spawn(move || match Worker::new(compiled, backend) {
                 Ok(mut worker) => {
                     worker.tailer.sync(&worker.config.files);
@@ -214,7 +214,7 @@ impl EngineHandle {
         target: BanTarget,
         seconds: u64,
         reason: String,
-    ) -> Result<crate::ban_attack::ActiveBan, Error> {
+    ) -> Result<crate::net_warden::ActiveBan, Error> {
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         self.enqueue(Command::AddBan(target, seconds, reason, reply_tx))?;
         reply_rx
@@ -271,7 +271,7 @@ enum Command {
         BanTarget,
         u64,
         String,
-        SyncSender<Result<crate::ban_attack::ActiveBan, Error>>,
+        SyncSender<Result<crate::net_warden::ActiveBan, Error>>,
     ),
     Status(SyncSender<EngineStatus>),
     Stop(SyncSender<()>),
@@ -336,7 +336,7 @@ impl Worker {
         }
         let last_error = startup_errors.last().cloned();
         for error in &startup_errors {
-            tracing::error!(message = %error, "ban-attack startup error");
+            tracing::error!(message = %error, "net-warden startup error");
         }
         let state = if startup_errors.is_empty() {
             if config.firewall.observe_only {
@@ -681,22 +681,22 @@ impl Worker {
                 self.health.last_match_at = Some(Utc::now());
             }
             EngineEvent::Banned { target } => {
-                tracing::info!(?target, "ban-attack target banned");
+                tracing::info!(?target, "net-warden target banned");
             }
             EngineEvent::Promoted {
                 subnet,
                 removed_ips,
             } => {
-                tracing::info!(%subnet, removed_ip_count = removed_ips.len(), "ban-attack subnet promoted");
+                tracing::info!(%subnet, removed_ip_count = removed_ips.len(), "net-warden subnet promoted");
             }
             EngineEvent::Unbanned { target } => {
-                tracing::info!(?target, "ban-attack target unbanned");
+                tracing::info!(?target, "net-warden target unbanned");
             }
             EngineEvent::CountsReset { target } => {
-                tracing::info!(?target, "ban-attack history reset");
+                tracing::info!(?target, "net-warden history reset");
             }
             EngineEvent::ConfigUpdated => {
-                tracing::info!("ban-attack configuration updated");
+                tracing::info!("net-warden configuration updated");
             }
             EngineEvent::Error { file, message } => {
                 self.health.state = EngineState::Degraded;
@@ -707,9 +707,9 @@ impl Worker {
                 }
                 self.health.last_error = Some(message.clone());
                 if let Some(file) = file {
-                    tracing::error!(path = %file.display(), %message, "ban-attack error");
+                    tracing::error!(path = %file.display(), %message, "net-warden error");
                 } else {
-                    tracing::error!(%message, "ban-attack error");
+                    tracing::error!(%message, "net-warden error");
                 }
             }
         }
@@ -718,13 +718,13 @@ impl Worker {
 
 fn load_state(
     path: &std::path::Path,
-) -> Result<Option<crate::ban_attack::PersistentState>, String> {
+) -> Result<Option<crate::net_warden::PersistentState>, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    let state: crate::ban_attack::PersistentState =
+    let state: crate::net_warden::PersistentState =
         serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if state.schema_version != 1 {
         return Err(format!(
@@ -737,7 +737,7 @@ fn load_state(
 
 fn save_state(
     path: &std::path::Path,
-    state: &crate::ban_attack::PersistentState,
+    state: &crate::net_warden::PersistentState,
 ) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -749,7 +749,7 @@ fn save_state(
         ".{}-{}.tmp",
         path.file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("ban-attack-state"),
+            .unwrap_or("net-warden-state"),
         Uuid::new_v4()
     ));
     let mut file = std::fs::OpenOptions::new()
@@ -782,7 +782,7 @@ mod tests {
     #[test]
     fn rejects_future_state_schema() {
         let directory = tempdir().unwrap();
-        let path = directory.path().join("ban-attack-state.json");
+        let path = directory.path().join("net-warden-state.json");
         std::fs::write(
             &path,
             br#"{"schema_version":2,"active_bans":[],"scores":[],"reputation":[]}"#,
@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn requires_explicit_current_state_schema() {
         let directory = tempdir().unwrap();
-        let path = directory.path().join("ban-attack-state.json");
+        let path = directory.path().join("net-warden-state.json");
         for document in [r#"{"banned_ips":["192.0.2.1"]}"#, r#"{"schema_version":0}"#] {
             std::fs::write(&path, document).unwrap();
             assert!(load_state(&path).is_err());
@@ -813,7 +813,7 @@ mod tests {
         let directory = tempdir().unwrap();
         std::fs::write(directory.path().join("bans.json"), "[]").unwrap();
         assert!(
-            load_state(&directory.path().join("ban-attack-state.json"))
+            load_state(&directory.path().join("net-warden-state.json"))
                 .unwrap()
                 .is_none()
         );

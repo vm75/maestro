@@ -5,7 +5,7 @@ server {
 
     listen {{ router_ip | default('127.0.0.1') }}:{{ http_port | default(80) }};
 
-    include ban-shield/server-guard.conf;
+    include net-warden/server-guard.conf;
     include snippets/acme-challenge.conf;
 
     location / {

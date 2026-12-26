@@ -358,7 +358,7 @@ async fn session_is_challenge_only_and_startup_recovers_stale_window() {
                 .config
                 .nginx
                 .root_dir
-                .join("ban-shield/default-drop.conf")
+                .join("net-warden/default-drop.conf")
         )
         .unwrap()
         .contains(":80 ")
@@ -1723,7 +1723,7 @@ async fn documented_ingress_inputs_validate_and_render() {
         .config
         .nginx
         .root_dir
-        .join("ban-shield/default-drop.conf");
+        .join("net-warden/default-drop.conf");
     assert!(
         maestro::nginx_ingress::runtime_files(&state.config, &global).unwrap()[&defaults_path]
             .contains("127.0.0.2:19443")

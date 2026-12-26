@@ -1041,7 +1041,7 @@ pub fn runtime_files(
         ),
     ]);
     files.insert(
-        config.nginx.root_dir.join("ban-shield/default-drop.conf"),
+        config.nginx.root_dir.join("net-warden/default-drop.conf"),
         defaults,
     );
     files.insert(config.nginx.http_forwarder_path.clone(), http);
@@ -1075,7 +1075,7 @@ fn http_server(
         output.push_str(&format!(" listen {};\n", endpoint.socket()));
     }
     output.push_str(&format!(
-        " server_name {};\n include ban-shield/server-guard.conf;\n",
+        " server_name {};\n include net-warden/server-guard.conf;\n",
         hosts.into_iter().collect::<Vec<_>>().join(" ")
     ));
     if challenge {

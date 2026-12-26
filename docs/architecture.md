@@ -19,7 +19,7 @@ configured
 router programs and files: Entware init scripts, nginx, dehydrated/OpenSSL,
 ipset/iptables, NVRAM, and optionally an AdGuard Home HTTP API.
 
-Maestro owns `MAESTRO_INPUT`/`MAESTRO_FORWARD` firewall chains and rules tagged `maestro:ban-attack`.
+Maestro owns `MAESTRO_INPUT`/`MAESTRO_FORWARD` firewall chains and rules tagged `maestro:net-warden`.
 
 ## Components
 
@@ -40,7 +40,7 @@ Maestro owns `MAESTRO_INPUT`/`MAESTRO_FORWARD` firewall chains and rules tagged 
 | `src/nginx_mutation.rs` | Object mutation snapshot and rollback of inputs, generated outputs, modes and enabled links | `nginx`, `nginx_render` |
 | `src/certificate_http.rs` | Serialized HTTP-01 session transitions, challenge readiness, scoped WAN lease and startup recovery | `state`, `nginx_ingress`, `CommandRunner` |
 | `src/modules/nginx.rs` (crate-root alias) | Nginx object tree, upstream data fragments, HTTP forwarder, logs, symlinks, atomic writes | configured nginx filesystem |
-| `src/modules/firewall.rs`, `src/ban_attack/` | Rule compilation, log tailing, aggregation, persistence, firewall backend | configured logs and ipset/iptables |
+| `src/modules/firewall.rs`, `src/net_warden/` | Rule compilation, log tailing, aggregation, persistence, firewall backend | configured logs and ipset/iptables |
 | `src/platforms/asus_ui.rs` (crate-root alias) | Standalone UI rendering, ASP extraction, extension-page and menu-tree updates | `web/index.html`, ASUS template, configured ASUS paths |
 | `src/modules/adguard.rs` (crate-root alias) | AdGuard Home HTTP client and LAN-IP discovery | configured endpoint or router NVRAM |
 
@@ -61,7 +61,7 @@ Domain sources for AdGuard, NGINX objects/sites, firewall and WOL live under
 init-script adapter on both ASUS and Linux. The Linux tool API also exposes
 a native systemd inventory.
 ASUS menu/ASP rendering and router-only upgrade implementations live under
-`src/platforms/`. Rendering, certificate lifecycle, and Ban Shield background
+`src/platforms/`. Rendering, certificate lifecycle, and Net-Warden background
 task startup remain in their existing compatibility locations with the same
 initialization order.
 
@@ -237,7 +237,7 @@ tools endpoint.
 API handlers operate on `AppState` and call domain modules. Domain modules own
 validation and filesystem/runtime semantics; they do not receive arbitrary
 shell command strings from handlers. External programs are invoked through
-`CommandRunner` where the domain module uses that adapter. The ban-attack
+`CommandRunner` where the domain module uses that adapter. The net-warden
 backend is a separate, narrow argument-vector executor for `ipset` and
 `iptables`/`ip6tables`; it does not accept shell command strings. Dehydrated
 configuration is deliberately emitted in its shell-sourceable format, with
@@ -301,7 +301,7 @@ The firewall loop securely opens exact regular files below configured roots,
 detects rotation using device/inode and byte anchors, applies bounded
 backpressure, runs the hybrid matcher, aggregates bounded IP and subnet state,
 updates owned ipset/iptables chains, and persists active bans, scores,
-promotion history, and reputation. The ban-attack pipeline is described below.
+promotion history, and reputation. The net-warden pipeline is described below.
 Periodic and `SIGUSR1`-triggered reconciliation reconstructs the desired
 firewall state. The certificate loop
 periodically inspects the nginx-deployed `certs/<name>/cert.pem` file, falling
@@ -320,7 +320,7 @@ in configuration or per certificate. On install, the latest official dehydrated 
 to `/opt/var/lib/maestro/dehydrated/dehydrated`. An explicit management action (or `update-dehydrated` CLI)
 can atomically replace the dehydrated executable with the official GitHub raw script; hook files are left untouched.
 
-## Ban-attack engine
+## Net-Warden engine
 
 `FirewallManager` is the application boundary around `BanEngine`. It loads the
 `FirewallPolicy` from `firewall-policy.json`, skips disabled rules, groups rules
@@ -409,11 +409,11 @@ disabled, observe, running, degraded, or stopped state; lifecycle timestamps;
 last error; error and timeout counts; dropped-line count; set capacity; and
 current set entries.
 
-## Ban-attack firewall backend and recovery
+## Net-Warden firewall backend and recovery
 
 The production backend manages IPv4 and IPv6 `hash:net` ipsets and owned
 `MAESTRO_INPUT`/`MAESTRO_FORWARD` chains. Owned rules carry the
-`maestro:ban-attack` comment, and disabling the policy removes only
+`maestro:net-warden` comment, and disabling the policy removes only
 Maestro-owned parent hooks; administrator or other-tool rules are not removed. The
 application path currently supplies a 65,536-entry ipset capacity; the lower
 level engine type accepts a configurable capacity, but there is not yet an
@@ -441,7 +441,7 @@ simulates production command success and redirects paths to fixture roots.
 ## Persistent state
 
 The configured data directory contains pretty JSON for certificates, WOL
-machines, firewall policy, versioned `ban-attack-state.json`, and optional
+machines, firewall policy, versioned `net-warden-state.json`, and optional
 AdGuard overrides. Stores load
 defaults when optional files are absent. Matching dehydrated certificate
 definitions are imported into `certificates.json`; deployed nginx certificates
@@ -452,7 +452,7 @@ retain their Maestro settings. The colocated domain file is preferred, with
 configured router policy location. Writes use a temporary sibling file and
 rename, so readers see either the previous or complete new document.
 
-`ban-attack-state.json` is the only authoritative engine state file. Version 1
+`net-warden-state.json` is the only authoritative engine state file. Version 1
 contains `active_bans`, weighted `scores`, retained `reputation`, and
 time-bounded `subnet_offenders`, plus `schema_version` and `saved_at`. Expired
 bans, scores outside retention, reputation outside retention, and stale subnet
@@ -465,7 +465,7 @@ router YAML (normally `/opt/etc/maestro/firewall-policy.json`). The router's
 persistent data directory holds HTTP-01 recovery records under `nginx/`.
 The Linux platform retains its existing data directory layout.
 
-The engine reads only version-1 `ban-attack-state.json`. A malformed state file or unsupported
+The engine reads only version-1 `net-warden-state.json`. A malformed state file or unsupported
 schema is logged and leaves the worker running in `degraded` state.
 Engine writes do not serialize historical mirror fields.
 Engine writes are dirty-state writes: ordinary matches wait for the configured
@@ -535,7 +535,7 @@ restarts dnsmasq through the configured service command and arguments.
   Atomic file replacement and a rollback guard restore prior bytes on failure.
 - Site upstream edits update the current `settings/{domains,subdomains,subfolders}.conf`
   fragments, preserve unrelated entries, and render their runtime maps.
-- The generated HTTP forwarder uses current Ban Shield and ACME includes, with
+- The generated HTTP forwarder uses current Net-Warden and ACME includes, with
   enabled site names and HTTP-01 certificate names in `settings/servers.conf`.
 - Test mode redirects router paths, skips ASUS menu updates, simulates external
   commands, and prevents WOL transmission while retaining filesystem and API
