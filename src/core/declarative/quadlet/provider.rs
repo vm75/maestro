@@ -39,16 +39,12 @@ impl QuadletProvider {
                 return Ok(Default::default());
             }
             let fingerprint = service_fingerprint(config, id)?;
-            Ok(super::render_quadlet_at(
-                config,
-                id,
-                &self.artifacts.storage_base,
-                &self.artifacts.private_base,
-                &fingerprint,
-            )?
-            .into_iter()
-            .map(|(k, v)| (k, v.into_bytes()))
-            .collect())
+            Ok(self
+                .artifacts
+                .render(config, id, &fingerprint)?
+                .into_iter()
+                .map(|(k, v)| (k, v.into_bytes()))
+                .collect())
         };
         Ok(vec![Target::quadlet(
             self.artifacts.directory.clone(),
@@ -133,6 +129,10 @@ impl QuadletProvider {
         active
             .map(str::to_owned)
             .ok_or_else(|| anyhow::anyhow!("missing Quadlet active state"))
+    }
+
+    pub(crate) fn directory_ready(&self) -> bool {
+        self.artifacts.directory_ready()
     }
 
     pub async fn action(&self, config: &Config, id: &str, action: &str) -> Result<String> {
@@ -221,13 +221,7 @@ impl QuadletProvider {
             self.artifacts.observe(&change, &empty, config)? == ObservedResource::After,
             "Quadlet files do not match the saved workload revision"
         );
-        let transition = Transition::new(
-            &change,
-            &empty,
-            config,
-            &self.artifacts.storage_base,
-            &self.artifacts.private_base,
-        )?;
+        let transition = Transition::new(&change, &empty, config, &self.artifacts)?;
         let mut units = Vec::new();
         for file in transition.after.keys() {
             if let Some(unit) = generated_service(file) {
@@ -441,13 +435,7 @@ impl QuadletProvider {
                 self.verify_enable_prerequisites().await?;
             }
         }
-        let transition = Transition::new(
-            change,
-            previous,
-            desired,
-            &self.artifacts.storage_base,
-            &self.artifacts.private_base,
-        )?;
+        let transition = Transition::new(change, previous, desired, &self.artifacts)?;
         for file in transition.before.keys().chain(
             transition
                 .after
@@ -544,13 +532,7 @@ impl crate::core::declarative::RecoveryProvider for QuadletProvider {
         mode: ApplyMode,
     ) -> Result<ObservedResource> {
         let observed = self.artifacts.observe(change, previous, desired)?;
-        let transition = Transition::new(
-            change,
-            previous,
-            desired,
-            &self.artifacts.storage_base,
-            &self.artifacts.private_base,
-        )?;
+        let transition = Transition::new(change, previous, desired, &self.artifacts)?;
         let verified = match observed {
             ObservedResource::Before => {
                 self.verify_loaded_mode(
@@ -617,13 +599,7 @@ impl ApplyProvider for QuadletProvider {
         mode: ApplyMode,
     ) -> Result<()> {
         self.check_mode(change, previous, desired, mode).await?;
-        let transition = Transition::new(
-            change,
-            previous,
-            desired,
-            &self.artifacts.storage_base,
-            &self.artifacts.private_base,
-        )?;
+        let transition = Transition::new(change, previous, desired, &self.artifacts)?;
         self.artifacts.publish(change, previous, desired)?;
         self.runner
             .capture_bounded(

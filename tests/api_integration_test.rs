@@ -1602,7 +1602,7 @@ async fn managed_site_inputs_roll_back_when_nginx_rejects_an_update() {
             .config
             .nginx
             .root_dir
-            .join("ban-shield/default-drop.conf"),
+            .join("net-warden/default-drop.conf"),
     ];
     let before = tracked
         .iter()
@@ -2227,7 +2227,7 @@ async fn linux_shell_assets_are_served_only_on_linux() {
         ),
         ("/linux-assets/Network.js", "text/javascript", "Wake-on-LAN"),
         (
-            "/linux-assets/BanShield.js",
+            "/linux-assets/NetWarden.js",
             "text/javascript",
             "Security tuning",
         ),

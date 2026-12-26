@@ -6,7 +6,7 @@ use std::{
 
 use ipnet::IpNet;
 
-use crate::ban_attack::{
+use crate::net_warden::{
     Error,
     config::{AggregationConfig, Config, FirewallConfig, IpSetConfig, StartAt},
     rule::CompiledRule,

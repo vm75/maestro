@@ -369,11 +369,11 @@ fn default_ipset_command() -> PathBuf {
 }
 
 fn default_v4_set() -> String {
-    "ban_attack_v4".to_owned()
+    "net_warden_v4".to_owned()
 }
 
 fn default_v6_set() -> String {
-    "ban_attack_v6".to_owned()
+    "net_warden_v6".to_owned()
 }
 
 fn default_max_entries() -> usize {

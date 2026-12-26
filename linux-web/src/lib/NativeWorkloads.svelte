@@ -61,32 +61,50 @@
   })
 </script>
 <section class="panel" aria-labelledby="native-workloads-heading">
-  <div class="native-heading">
+  <div class="resource-heading">
     <h2 id="native-workloads-heading">External workloads</h2>
-    <button type="button" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+    <button class="small-button" type="button" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh'}</button>
   </div>
-  <p>Existing containers and VMs visible to this host account. Known and reserved Maestro-managed identities are excluded. Lifecycle controls are available only for eligible native identities; other workloads are read-only. Native permissions and configured connections limit discovery.</p>
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if feedback}<p role="status">{feedback}</p>{/if}
-  {#if inventory?.warnings.length}<ul aria-label="Inventory warnings">{#each inventory.warnings as warning}<li>{warning}</li>{/each}</ul>{/if}
-  {#if loading}<p role="status">Reading native inventory…</p>
-  {:else if inventory && filtered.length === 0}<p>No matching external workloads in the available inventories.</p>
+  <p class="muted">Existing containers and VMs visible to this host account. Known and reserved Maestro-managed identities are excluded. Lifecycle controls are available only for eligible native identities; other workloads are read-only. Native permissions and configured connections limit discovery.</p>
+  {#if error}<p class="error-inline" role="alert" style="margin-top:12px">{error}</p>{/if}
+  {#if feedback}<p class="status-inline" role="status" style="margin-top:12px">{feedback}</p>{/if}
+  {#if inventory?.warnings.length}<ul class="inline-list" aria-label="Inventory warnings">{#each inventory.warnings as warning}<li>{warning}</li>{/each}</ul>{/if}
+  {#if loading}<p class="muted resource-hint" role="status">Reading native inventory…</p>
+  {:else if inventory && filtered.length === 0}<p class="muted resource-hint">No matching external workloads in the available inventories.</p>
   {:else if filtered.length}
-    <ul class="native-list">{#each filtered as workload (`${workload.provider}/${workload.scope}/${workload.id}`)}
-      <li><strong>{workload.name}</strong> <span>{workload.provider} · {workload.scope} · {workload.kind} · {workload.state}</span>
-        <small>Native ID: {workload.id}</small>
-        {#if workload.image}<small>{workload.image}</small>{/if}
-        {#if workload.addresses.length}<small>{workload.addresses.join(', ')}</small>{/if}
-        <div class="native-actions">{#if allowWrites}{#each workload.actions as action}<button type="button" disabled={submitting || activeJob !== null || loading} onclick={() => act(workload,action)}>{action}</button>{/each}{/if}{#if workload.logs}<button type="button" disabled={logsLoading} onclick={() => readLogs(workload)}>Logs</button>{/if}</div>
-      </li>
-    {/each}</ul>
+    <div class="shared-table">
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Provider / Scope</th><th>Kind</th><th>State</th><th>Details</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {#each filtered as workload (`${workload.provider}/${workload.scope}/${workload.id}`)}
+            <tr>
+              <td><strong>{workload.name}</strong><small class="mono">{workload.id}</small></td>
+              <td>{workload.provider}<small>{workload.scope}</small></td>
+              <td>{workload.kind}</td>
+              <td><span class="project-state" class:running={workload.state === 'running'}>{workload.state.replaceAll('_', ' ')}</span></td>
+              <td>{#if workload.image}<small>{workload.image}</small>{/if}{#if workload.addresses.length}<small class="mono">{workload.addresses.join(', ')}</small>{/if}{#if !workload.image && !workload.addresses.length}—{/if}</td>
+              <td>
+                <div class="table-actions">
+                  {#if allowWrites}{#each workload.actions as action}<button class:danger-button={action === 'delete' || action === 'stop'} type="button" disabled={submitting || activeJob !== null || loading} onclick={() => act(workload,action)}>{action}</button>{/each}{/if}
+                  {#if workload.logs}<button type="button" disabled={logsLoading} onclick={() => readLogs(workload)}>Logs</button>{/if}
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
-  {#if logs}<div><h3>Logs: {logs.name}</h3><button type="button" onclick={() => {logs = null}}>Close</button>{#if logs.truncated}<p>Earlier output truncated.</p>{/if}<pre>{logs.text || '(No recent stdout output)'}</pre></div>{/if}
+  {#if logs}
+    <div class="subsection">
+      <div class="resource-heading">
+        <h3>Logs: {logs.name}</h3>
+        <button class="small-button" type="button" onclick={() => {logs = null}}>Close</button>
+      </div>
+      {#if logs.truncated}<p class="muted">Earlier output truncated.</p>{/if}
+      <pre class="log-viewer">{logs.text || '(No recent stdout output)'}</pre>
+    </div>
+  {/if}
 </section>
-<style>
-  .native-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-  .native-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  pre { max-height: 24rem; overflow: auto; white-space: pre-wrap; }
-  .native-list { list-style: none; padding: 0; }
-  .native-list li { padding: .75rem 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: .25rem; overflow-wrap: anywhere; }
-</style>

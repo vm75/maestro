@@ -29,7 +29,7 @@ UI; the setup script does not start services or install packages.
 For development with the Svelte UI on Arch or Debian 12+ and compatible
 derivatives, use `make init-linux` once, then `make run-linux`, as your non-root
 account. Initialization uses `sudo` for distro build tools, nginx, OpenSSL,
-network tools and other system dependencies, then runs the setup script above
+rootless Podman and other system dependencies, then runs the setup script above
 and installs npm dependencies. Pacman uses the existing package database; keep
 Arch updated through your normal system upgrade procedure. Installing nginx
 may start the distribution's nginx service; the development instance uses its
@@ -59,8 +59,8 @@ This build uses Node.js 20.19+ or 22.12+ with npm and produces a
 `maestro-x86_64-unknown-linux-gnu-linux-ui` binary and checksum in `dist/`.
 The release build also produces a separately checksummed `maestro-admin-<target>`
 helper binary; it is **not installed** by building or starting Maestro.
-The helper, package/share verbs and two-mode installer remain in-progress and
-must not be deployed on unrelated production hosts.
+For a prebuilt x86-64 deployment with optional system privileges and automatic
+updates, see [Linux release installation](installation.md#install-from-a-linux-release).
 
 For development, run `npm --prefix linux-web ci`,
 `npm --prefix linux-web run build`, and add `--no-default-features --features linux-ui` to
@@ -183,6 +183,14 @@ Service details and bounded journals are read without unnecessary elevation.
 
 ## Package status, upgrades and dependency installation
 
+Use **Workspace → Dependencies** to check installed software, install optional
+providers or repository packages, and set up Samba and NFS servers. System
+upgrades are under **Updates**. Applications and File shares offer creation
+options for detected providers. The Nginx tab appears in Web once the executable
+and Maestro's private nginx configuration are available. A prefix location can
+enable Restricted Sessions to apply the site's Sessions policy beneath that
+location while retaining its parent access restrictions.
+
 Cached APT, DNF, Pacman and Zypper updates remain available under ordinary
 permissions without a helper. The Linux-only helper now contains fixed verbs
 for metadata refresh, regular native upgrades, named repository package
@@ -241,8 +249,9 @@ explains when uncommitted intent was discarded.
 Native command output is not stored in the durable failure message.
 
 Native Linux YAML selects `${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd/maestro`
-for rootless Quadlet files. Prepare that directory as the workload account with
-owner-only permissions; startup reads settings without creating it. Legacy YAML
+for rootless Quadlet files. The Linux development targets prepare this directory
+with owner-only permissions. For other runs, create it as the workload account
+before publishing Quadlet definitions. Legacy YAML
 can set `paths.quadlet_dir` to an existing owner-only directory in the rootless
 user manager's Quadlet search path. Maestro verifies generated files and
 loaded units before changing state or reading journals. The Applications
@@ -276,7 +285,7 @@ MAESTRO_LINUX_SMOKE_BIN=./target/release/maestro make test-linux
 ```
 
 The smoke test neither uses mocks nor touches the host's nginx configuration.
-It deliberately leaves the Ban Shield firewall policy **disabled**, does
+It deliberately leaves the Net-Warden firewall policy **disabled**, does
 not send WOL packets, and does not issue public certificates or change DNS.
 It is a real local integration smoke test, not exhaustive feature coverage.
 
@@ -287,7 +296,7 @@ Use `[nginx].prefix_path` when nginx's relative includes must resolve below
 a separate `-p` prefix. Certificate DNS-01 tests require a real DNS
 provider and a domain you control; `scripts/test-dehydrated.sh` exercises
 the dehydrated command against Let's Encrypt staging without changing Maestro's certificate store. HTTP-01 additionally requires a publicly reachable
-ACME challenge. Run real ipset/iptables Ban Shield enforcement only inside an
+ACME challenge. Run real ipset/iptables Net-Warden enforcement only inside an
 isolated Linux network namespace or a disposable VM: even
 `observe_only = true` can remove Maestro-owned firewall hooks during
 reconciliation. A local systemd unit does not automatically satisfy the
@@ -301,6 +310,13 @@ Those still need router validation. Linux keeps its firewall policy within
 `/opt/etc/maestro/firewall-policy.json`.
 
 ## Service adapters and nginx setup
+
+For a release installation, run `maestro --config ~/.config/maestro/maestro.yaml
+--linux-mode init-nginx` as the workload account to render the private nginx
+configuration. If the daemon lacks permission to bind ports 80 and 443, first
+set `global.http_port` and `global.https_port` to available high ports in
+`~/.local/state/maestro/nginx-inputs/nginx.yaml`. Test nginx in the UI and restart
+the Maestro user service to rerun the certificate HTTP access check.
 
 Linux setup installs executable `S80nginx` and `S99maestro` adapters in
 `data/linux/init.d`. These use the normal Services discovery and actions. They require
@@ -320,7 +336,7 @@ Nginx actions use the configured executable, prefix, configuration, and PID file
 
 Linux setup selects dehydrated from `PATH` and writes its absolute path to
 `[commands].dehydrated`. If unavailable, it selects a local executable path
-under `data/linux/certs`; use the Certificates page’s dehydrated update action
+under `data/linux/certs`; use the Dehydrated action on the Dependencies page
 to download it before issuing certificates. For existing configurations, add
 an explicit `[commands].dehydrated` path and restart Maestro.
 
@@ -510,8 +526,10 @@ See [Phase 2 parity matrix](plans/proposed/server-man-phase2-parity-matrix.md).
 
 ### Systemd service privilege-boundary caveat
 
-The service is always installed under its existing non-root workload
-account. The optional, explicitly authorized `sudo -n` helper relies on
+The release installer enables and starts `maestro.service` in the selected
+non-root workload account's systemd user manager. Lingering is enabled by
+default so login is not required at boot. See [native Linux installation](installation.md#native-linux-installation-and-boot-autostart)
+for service control and existing system-service migration. The optional, explicitly authorized `sudo -n` helper relies on
 setuid privilege transition: a systemd service configured with
 `NoNewPrivileges=yes` or an empty `CapabilityBoundingSet` would prevent
 the authorized helper from performing root operations. The current
@@ -555,13 +573,13 @@ installer/helper modes remain acceptance requirements.
 
 ## Shared modules in the Svelte workspace
 
-Use **Web** for Maestro's private Nginx and certificates, **Ban Shield** for log-driven observation, and **Network** for Wake-on-LAN, AdGuard Home and WireGuard. Initialize the private Nginx tree before managing sites or certificate definitions. For the development lab, `make init-linux` prepares unprivileged ports and installs the certificate tools. Existing DNS hook environment values remain on the host; certificate issue/renew does not return hook diagnostics to the browser.
+Use **Web** for Maestro's private Nginx and certificates, **Net-Warden** for log-driven observation, and **Network** for Wake-on-LAN, AdGuard Home and WireGuard. Initialize the private Nginx tree before managing sites or certificate definitions. For the development lab, `make init-linux` prepares unprivileged ports and installs the certificate tools. Existing DNS hook environment values remain on the host; certificate issue/renew does not return hook diagnostics to the browser.
 
-Linux Ban Shield uses an in-process observation backend by default. With the optional root-owned ban_shield grant it enforces bans using a dedicated nftables input table. Set detection-rule log paths within the configured private Nginx log directory. AdGuard connection settings are persisted in the private state directory; no router dnsmasq/JFFS files are used by the session UI. For WireGuard, provision `/etc/wireguard/wg0.conf` as root and authorize the exact `wg-quick@wg0.service` unit in the optional root-owned helper policy before enabling start/stop. Peer management uses a separate root-owned wireguard_peers grant. Private keys and interface hooks stay on the host.
+Linux Net-Warden uses an in-process observation backend by default. With the optional root-owned net_warden grant it enforces bans using a dedicated nftables input table. Set detection-rule log paths within the configured private Nginx log directory. AdGuard connection settings are persisted in the private state directory; no router dnsmasq/JFFS files are used by the session UI. For WireGuard, provision `/etc/wireguard/wg0.conf` as root and authorize the exact `wg-quick@wg0.service` unit in the optional root-owned helper policy before enabling start/stop. Peer management uses a separate root-owned wireguard_peers grant. Private keys and interface hooks stay on the host.
 
 ### Opt-in network helper grants
 
-Install the updated `maestro-admin` binary and native `nftables` and `wireguard-tools` packages. As root, edit `/etc/maestro/admin-policy.json`, preserving the existing fields and grants, and set `"ban_shield": true` and `"wireguard_peers": true`. To enable WireGuard lifecycle, also add `"wg-quick@wg0.service"` to `system_units`. These flags default to false and helper installation preserves existing policies. Ban Shield owns only the reserved `inet maestro_ban_shield` table (INPUT hook, IPv4/IPv6, allowlist before bans, loopback excluded); it does not modify the rest of the host firewall. Before enforcement, allowlist your management IP, configure readable detection logs, and test in a disposable VM. Switching to observe/disabled removes the table; on crash the last table remains until reconciliation or explicit cleanup. Disable enforcement before revoking the grant or uninstalling the helper. A root administrator can remove the reserved table with `nft delete table inet maestro_ban_shield` if necessary.
+Install the updated `maestro-admin` binary and native `nftables` and `wireguard-tools` packages. As root, edit `/etc/maestro/admin-policy.json`, preserving the existing fields and grants, and set `"net_warden": true` and `"wireguard_peers": true`. To enable WireGuard lifecycle, also add `"wg-quick@wg0.service"` to `system_units`. These flags default to false and helper installation preserves existing policies. Net-Warden owns only the reserved `inet maestro_net_warden` table (INPUT hook, IPv4/IPv6, allowlist before bans, loopback excluded); it does not modify the rest of the host firewall. Before enforcement, allowlist your management IP, configure readable detection logs, and test in a disposable VM. Switching to observe/disabled removes the table; on crash the last table remains until reconciliation or explicit cleanup. Disable enforcement before revoking the grant or uninstalling the helper. A root administrator can remove the reserved table with `nft delete table inet maestro_net_warden` if necessary.
 
 WireGuard peer edits require an existing private root-owned `/etc/wireguard/wg0.conf` with `SaveConfig` disabled. Stop the interface before saving peers and start it afterwards to apply routes. The helper keeps the interface section and existing preshared keys for unchanged public keys, checks a revision before writing, and atomically replaces the private file. Peer comments may be normalized/removed; private keys and hooks are never editable or returned. New peers with preshared keys must be provisioned by the host administrator.
 

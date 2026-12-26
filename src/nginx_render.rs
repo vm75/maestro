@@ -2,7 +2,7 @@
 //! Policy templates are compiled into the binary; deployment data cannot shadow them.
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use minijinja::{Environment, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -131,7 +131,101 @@ fn quantity(value: &Value, suffixes: &str) -> bool {
 }
 
 pub fn validate_site(settings: &Settings) -> Result<()> {
-    validate_policy(settings, false, 0)
+    validate_policy(settings, false, 0)?;
+    if let Some(routes) = settings.get("routes").and_then(Value::as_array) {
+        let generated = validate_sessions_routes(routes, true)?;
+        if settings
+            .get("enable_restricted_sessions")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            ensure!(
+                !generated.iter().any(|path| path.starts_with("/Sessions")),
+                "A location's Restricted Sessions conflicts with the site-wide Sessions rule"
+            );
+        }
+    }
+    Ok(())
+}
+
+// Locations are application-relative even when nested. Carry generated paths
+// up the tree so each enclosing location is checked against its competitors.
+fn validate_sessions_routes(routes: &[Value], prefix_ancestors: bool) -> Result<Vec<String>> {
+    let literal_paths: std::collections::BTreeSet<_> = routes
+        .iter()
+        .filter_map(|route| {
+            match route
+                .get("match")
+                .and_then(Value::as_str)
+                .unwrap_or("prefix")
+            {
+                "prefix" | "exact" => route["path"].as_str(),
+                _ => None,
+            }
+        })
+        .collect();
+    let mut generated = Vec::new();
+    for route in routes {
+        let path = route["path"].as_str().expect("validated route path");
+        let prefix = route
+            .get("match")
+            .and_then(Value::as_str)
+            .unwrap_or("prefix")
+            == "prefix";
+        let mut protected = if let Some(children) = route.get("children").and_then(Value::as_array)
+        {
+            validate_sessions_routes(children, prefix_ancestors && prefix)?
+        } else {
+            Vec::new()
+        };
+        if route
+            .get("enable_restricted_sessions")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            ensure!(
+                prefix_ancestors && prefix,
+                "Restricted Sessions requires prefix locations at every enclosing level"
+            );
+            let sessions = format!("{}/Sessions", path.trim_end_matches('/'));
+            if route
+                .get("children")
+                .and_then(Value::as_array)
+                .is_some_and(|children| {
+                    children.iter().any(|child| {
+                        child["path"]
+                            .as_str()
+                            .is_some_and(|child_path| child_path.starts_with(&sessions))
+                    })
+                })
+            {
+                bail!("Restricted Sessions conflicts with a child location at {sessions}");
+            }
+            protected.push(sessions);
+        }
+        for sessions in &protected {
+            let longer_conflict = literal_paths
+                .range(sessions.as_str()..)
+                .next()
+                .is_some_and(|candidate| candidate.starts_with(sessions));
+            let prefix_conflict = routes.iter().any(|other| {
+                let other_path = other["path"].as_str().expect("validated route path");
+                other_path.len() > path.len()
+                    && sessions.starts_with(other_path)
+                    && other
+                        .get("match")
+                        .and_then(Value::as_str)
+                        .unwrap_or("prefix")
+                        == "prefix"
+            });
+            ensure!(
+                !longer_conflict && !prefix_conflict,
+                "Restricted Sessions conflicts with a competing location at {sessions}"
+            );
+        }
+        generated.extend(protected);
+    }
+    Ok(generated)
 }
 
 fn validate_policy(settings: &Settings, route: bool, depth: usize) -> Result<()> {
@@ -474,48 +568,48 @@ const BUNDLE: &[(&str, &str)] = &[
         include_str!("../config/nginx/conf.d/00-limit-policies.conf.jinja"),
     ),
     (
-        "ban-shield/access-logging.conf.jinja",
-        include_str!("../config/nginx/ban-shield/access-logging.conf.jinja"),
+        "net-warden/access-logging.conf.jinja",
+        include_str!("../config/nginx/net-warden/access-logging.conf.jinja"),
     ),
     (
-        "ban-shield/default-drop.conf.jinja",
-        include_str!("../config/nginx/ban-shield/default-drop.conf.jinja"),
+        "net-warden/default-drop.conf.jinja",
+        include_str!("../config/nginx/net-warden/default-drop.conf.jinja"),
     ),
     (
-        "ban-shield/http.conf",
-        include_str!("../config/nginx/ban-shield/http.conf"),
+        "net-warden/http.conf",
+        include_str!("../config/nginx/net-warden/http.conf"),
     ),
     (
-        "ban-shield/log-conditions.conf",
-        include_str!("../config/nginx/ban-shield/log-conditions.conf"),
+        "net-warden/log-conditions.conf",
+        include_str!("../config/nginx/net-warden/log-conditions.conf"),
     ),
     (
-        "ban-shield/log-formats.conf",
-        include_str!("../config/nginx/ban-shield/log-formats.conf"),
+        "net-warden/log-formats.conf",
+        include_str!("../config/nginx/net-warden/log-formats.conf"),
     ),
     (
-        "ban-shield/maps.conf",
-        include_str!("../config/nginx/ban-shield/maps.conf"),
+        "net-warden/maps.conf",
+        include_str!("../config/nginx/net-warden/maps.conf"),
     ),
     (
-        "ban-shield/security-trap-gate.conf",
-        include_str!("../config/nginx/ban-shield/security-trap-gate.conf"),
+        "net-warden/security-trap-gate.conf",
+        include_str!("../config/nginx/net-warden/security-trap-gate.conf"),
     ),
     (
-        "ban-shield/server-guard.conf",
-        include_str!("../config/nginx/ban-shield/server-guard.conf"),
+        "net-warden/server-guard.conf",
+        include_str!("../config/nginx/net-warden/server-guard.conf"),
     ),
     (
-        "ban-shield/zones.conf",
-        include_str!("../config/nginx/ban-shield/zones.conf"),
+        "net-warden/zones.conf",
+        include_str!("../config/nginx/net-warden/zones.conf"),
     ),
     (
         "conf.d/00-access-log-map.conf",
         include_str!("../config/nginx/conf.d/00-access-log-map.conf"),
     ),
     (
-        "conf.d/00-ban-shield.conf",
-        include_str!("../config/nginx/conf.d/00-ban-shield.conf"),
+        "conf.d/00-net-warden.conf",
+        include_str!("../config/nginx/conf.d/00-net-warden.conf"),
     ),
     (
         "conf.d/00-pwa-cache-map.conf.jinja",
@@ -935,7 +1029,7 @@ pub fn shared_files(
         let runtime = name == "nginx.conf.jinja"
             || name == "resolver.conf.jinja"
             || name.starts_with("conf.d/")
-            || name.starts_with("ban-shield/")
+            || name.starts_with("net-warden/")
             || [
                 "snippets/ssl.conf.jinja",
                 "snippets/acme-challenge.conf.jinja",
@@ -1293,7 +1387,7 @@ pub async fn bootstrap(config: &crate::config::AppConfig) -> Result<bool> {
     }
     // Refresh the managed rejection server on upgrade, even if nginx.conf is current.
     // Retain administrator-authored fragments and saved inputs.
-    let default_drop = root.join("ban-shield/default-drop.conf");
+    let default_drop = root.join("net-warden/default-drop.conf");
     files.retain(|path, content| {
         if path == &config.nginx.config_path {
             return !main_unchanged;
@@ -1478,7 +1572,7 @@ mod tests {
         )
         .unwrap();
         assert!(bootstrap(&config).await.unwrap());
-        let rejection = config.nginx.root_dir.join("ban-shield/default-drop.conf");
+        let rejection = config.nginx.root_dir.join("net-warden/default-drop.conf");
         let generated = fs::read_to_string(&rejection).unwrap();
         assert!(generated.contains("ssl_reject_handshake on;"));
         assert!(!generated.contains("ssl_certificate"));
@@ -1887,6 +1981,80 @@ mod tests {
         assert!(content.contains("proxy_buffering off;"));
         assert!(content.contains("if=$log_traps_only;"));
         assert!(content.contains("@rh_"));
+    }
+
+    #[test]
+    fn renders_restricted_sessions_under_a_location() {
+        let settings = json!({
+            "access_policy": "public",
+            "routes": [{"path": "/media", "enable_restricted_sessions": true}]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let content = render_site(
+            &GlobalSettings {
+                allowed_ips: vec!["127.0.0.1/32".into()],
+                ..GlobalSettings::default()
+            },
+            &settings,
+            NginxObjectKind::Subfolder,
+            "example.test",
+            "app",
+            &[],
+        )
+        .unwrap();
+        assert!(content.contains("location ^~ /app/media/Sessions {"));
+        assert!(content.contains("if=$log_traps_only;"));
+        assert!(!content.contains("location ^~ /app/Sessions {"));
+    }
+
+    #[test]
+    fn rejects_ancestor_competitors_for_restricted_sessions() {
+        let mut settings = json!({
+            "access_policy": "public",
+            "routes": [{"path": "/media", "children": [
+                {"path": "/media/player", "enable_restricted_sessions": true}
+            ]}]
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let global = GlobalSettings::default();
+        let render = |settings: &Settings| {
+            render_site(
+                &global,
+                settings,
+                NginxObjectKind::Subfolder,
+                "example.test",
+                "app",
+                &[],
+            )
+        };
+        assert!(
+            render(&settings)
+                .unwrap()
+                .contains("location ^~ /app/media/player/Sessions {")
+        );
+        for path in ["/media/player/Sessions", "/media/player"] {
+            settings
+                .get_mut("routes")
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"path": path}));
+            let error = render(&settings).unwrap_err();
+            assert!(
+                error.to_string().contains("Restricted Sessions conflicts"),
+                "{error:#}"
+            );
+            settings
+                .get_mut("routes")
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .pop();
+        }
     }
 
     #[test]

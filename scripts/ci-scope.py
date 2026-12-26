@@ -12,7 +12,7 @@ SUITES = BACKENDS | {"router_ui", "linux_ui", "packaging", "lab", "linux_dev", "
 ALL = SUITES | {"lint"}
 WORKFLOWS = {name.replace("_", "-") + ".yml": {name} for name in SUITES}
 WORKFLOWS.update({"ci.yml": SUITES, "lint.yml": set(), "auto-release.yml": {"version"},
-                  "release.yml": {"router", "packaging", "version"}})
+                  "release.yml": {"router", "packaging", "version", "linux_native", "linux_dev"}})
 CARGO = {"Cargo.toml", "Cargo.lock"}
 LINUX_PREFIXES = ("src/core/declarative/", "src/core/monitor/")
 LINUX_FILES = {
@@ -30,7 +30,7 @@ ROUTER_SCRIPTS = {
     "scripts/package-release.sh", "scripts/test-package-ipk.sh",
 }
 LINUX_SCRIPTS = {
-    "scripts/install-linux.sh", "scripts/setup-linux.sh", "scripts/linux-init.py",
+    "scripts/install-linux.sh", "scripts/install-linux-release.sh", "scripts/setup-linux.sh", "scripts/linux-init.py",
     "scripts/linux-helper.sh", "scripts/linux-dev.sh", "scripts/test-linux.sh",
     "scripts/test-linux-integration.sh",
 }

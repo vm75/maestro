@@ -24,7 +24,21 @@ export interface Job {
 export interface Module { id: string; title: string; available: boolean; reason?: string; writable?: boolean }
 export interface Tool { name: string; module: string; title: string; description: string; readOnly: boolean; destructive: boolean; inputSchema: Record<string, unknown> }
 export interface HelperPermission { status: 'ready' | 'unavailable' | 'unknown'; code: string; reason: string; systemUnits: string[] }
+export interface InstalledDependencies {
+  podman: boolean
+  podmanCompose: boolean
+  podmanQuadlet: boolean
+  docker: boolean
+  dockerCompose: boolean
+  incus: boolean
+  virtualization: boolean
+  samba: boolean
+  nfs: boolean
+  nginx: boolean
+  dehydrated: boolean
+}
 export interface Discovery {
+  dependencies: InstalledDependencies
   tools: Tool[]
   modules: Module[]
   permissions?: { helper: HelperPermission; systemServices: { status: string; reason: string }; packageWrites: { status: string; code: string; reason: string }; shareWrites?: { status: string; code: string; reason: string }; sambaPassword?: { status: string; code: string; reason: string } }

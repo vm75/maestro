@@ -7,7 +7,7 @@ use std::{
     time::SystemTime,
 };
 
-use crate::ban_attack::{StartAt, compiled::CompiledFile};
+use crate::net_warden::{StartAt, compiled::CompiledFile};
 
 const ANCHOR_BYTES: usize = 64;
 const RETIRED_IDLE_POLLS: u8 = 2;

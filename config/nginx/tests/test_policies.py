@@ -99,7 +99,7 @@ def fixture(empty_filter=False, limits=False):
                 'delayed': dict(rate='2r/s', burst=2, nodelay=False, connections=30),
                 'concurrent': dict(rate='100r/s', burst=100, nodelay=True, connections=2),
             }
-        for folder in ('var/log/nginx' , 'var/run', 'acme', 'module.d', 'conf.d', 'snippets', 'settings', 'ban-shield'):
+        for folder in ('var/log/nginx' , 'var/run', 'acme', 'module.d', 'conf.d', 'snippets', 'settings', 'net-warden'):
             (dest / folder).mkdir(parents=True, exist_ok=True)
         for name in ('nginx.conf.jinja', 'resolver.conf.jinja', 'mime.types', 'dhparams.pem'):
             (dest / name.removesuffix('.jinja')).write_text(env.get_template(name).render(**context))
@@ -108,7 +108,7 @@ def fixture(empty_filter=False, limits=False):
             f'    {module}_temp_path {dest}/{module}-temp;'
             for module in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi')
         )))
-        for folder in ('conf.d', 'settings', 'snippets', 'ban-shield'):
+        for folder in ('conf.d', 'settings', 'snippets', 'net-warden'):
             for source in (ROOT / folder).iterdir():
                 if not source.name.endswith(('.conf', '.conf.jinja')):
                     continue

@@ -27,6 +27,9 @@
   let passwordPending = $state(false)
   let passwordError = $state('')
   let passwordMessage = $state('')
+  const sambaInstalled = $derived(discovery.dependencies.samba)
+  const nfsInstalled = $derived(discovery.dependencies.nfs)
+  const installed = (protocol: string) => protocol === 'samba' ? sambaInstalled : protocol === 'nfs' && nfsInstalled
   const sambaCapability = $derived(discovery.permissions?.sambaPassword)
 
   async function loadData() {
@@ -35,7 +38,7 @@
     try {
       const [sharesRes, statusRes] = await Promise.all([
         nativeOnly ? Promise.resolve({ shares: [] as Share[] }) : invokeTool<{ shares: Share[] }>('managed_shares', {}),
-        invokeTool<SharesStatusResponse>('shares_list', {}),
+        invokeTool<SharesStatusResponse>('shares_list', sambaInstalled && nfsInstalled ? {} : { protocol: sambaInstalled ? 'samba' : 'nfs' }),
       ])
       shares = sharesRes.shares
       sharesStatus = statusRes
@@ -48,7 +51,7 @@
 
   async function changeSambaPassword(event: SubmitEvent) {
     event.preventDefault()
-    if (passwordPending || sambaCapability?.status !== 'ready') return
+    if (!sambaInstalled || passwordPending || sambaCapability?.status !== 'ready') return
     passwordError = ''
     passwordMessage = ''
     if (!password || password !== passwordAgain) {
@@ -80,7 +83,7 @@
     <h2 id="status-heading">Services Status</h2>
     {#if sharesStatus}
       <div class="services-status-grid">
-        {#each sharesStatus.backends as backend (backend.protocol)}
+        {#each sharesStatus.backends.filter(backend => installed(backend.protocol)) as backend (backend.protocol)}
           <article class="service-card">
             <div class="service-header">
               <h3>{backend.protocol.toUpperCase()}</h3>
@@ -99,7 +102,7 @@
       {#each sharesStatus.warnings as warning}<p role="status">{warning}</p>{/each}
       <h3>Observed native shares</h3>
       <p>Native publication ownership has not been verified. Configured and runtime state are observations only.</p>
-      {#each sharesStatus.shares as native}
+      {#each sharesStatus.shares.filter(share => installed(share.protocol)) as native}
         <article class="service-card">
           <strong>{native.protocol.toUpperCase()} · {native.name}</strong>
           {#if native.path}<p><code>{native.path}</code></p>{/if}
@@ -112,7 +115,7 @@
     {/if}
   </section>
 
-  <section class="panel" aria-labelledby="password-heading">
+  {#if sambaInstalled}<section class="panel" aria-labelledby="password-heading">
     <h2 id="password-heading">Samba account password</h2>
     <p>This changes only the trusted Linux workload account's Samba password. Account selection is not accepted by the API, and passwords are not saved in Maestro job history.</p>
     {#if sambaCapability?.status !== 'ready'}
@@ -132,6 +135,8 @@
     {#if passwordError}<p role="alert">{passwordError}</p>{/if}
     {#if passwordMessage}<p role="status">{passwordMessage}</p>{/if}
   </section>
+
+  {/if}
 
   <!-- Network Shares List -->
   {#if !nativeOnly}

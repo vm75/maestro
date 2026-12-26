@@ -3,7 +3,6 @@ mod api;
 mod asus_ui;
 mod auth;
 mod backup;
-mod ban_attack;
 mod certificate_http;
 mod command;
 mod config;
@@ -11,6 +10,7 @@ mod config_yaml;
 pub mod core;
 mod models;
 mod modules;
+mod net_warden;
 mod nginx_ingress;
 mod nginx_mutation;
 mod nginx_render;
@@ -105,12 +105,12 @@ enum Command {
         #[arg(long = "map")]
         mappings: Vec<String>,
     },
-    /// Download the newest stable Entware IPK and optionally install it (router only).
+    /// Upgrade Maestro to the latest stable release.
     Upgrade {
-        /// Verify and stage the IPK in /tmp without invoking opkg.
+        /// Router only. Verify and stage the IPK in /tmp without invoking opkg.
         #[arg(long)]
         download_only: bool,
-        /// Skip creating the pre-upgrade backup.
+        /// Router only. Skip creating the pre-upgrade backup.
         #[arg(long)]
         no_backup: bool,
     },
@@ -131,6 +131,34 @@ fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    #[cfg(feature = "linux")]
+    if let Some(Command::Upgrade {
+        download_only,
+        no_backup,
+    }) = &cli.command
+    {
+        let executable =
+            std::env::current_exe().context("locate the running Maestro executable")?;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let installation = upgrade::LinuxInstall::detect(&executable, home.as_deref());
+        if cli.linux_mode || !cfg!(feature = "asuswrt") || installation.is_some() {
+            anyhow::ensure!(
+                !cli.test_mode,
+                "Linux upgrades require a live release install"
+            );
+            anyhow::ensure!(
+                !download_only && !no_backup,
+                "--download-only and --no-backup apply to Entware upgrades"
+            );
+            let installation = installation.context(
+                "run upgrade from the installed Linux Maestro binary (see install-linux-release.sh)",
+            )?;
+            return tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(installation.upgrade());
+        }
+    }
     // Recovery must remain available when the installed configuration is corrupt.
     if let Some(Command::Restore {
         archive,
@@ -413,6 +441,12 @@ async fn serve(config: AppConfig) -> Result<()> {
         .context("invalid server bind address")?;
     let address = SocketAddr::new(bind_ip, config.server.port);
     let listener = TcpListener::bind(address).await?;
+    #[cfg(feature = "linux")]
+    if config.platform == Platform::Linux && !config.test_mode {
+        if let Some(socket) = std::env::var_os("NOTIFY_SOCKET").filter(|path| !path.is_empty()) {
+            notify_systemd_ready(&socket).context("notify systemd that Maestro is listening")?;
+        }
+    }
     info!(%address, version = env!("CARGO_PKG_VERSION"), test_mode = config.test_mode, "maestro listening");
     axum::serve(
         listener,
@@ -421,6 +455,21 @@ async fn serve(config: AppConfig) -> Result<()> {
     .with_graceful_shutdown(shutdown_signal(state))
     .await?;
 
+    Ok(())
+}
+
+#[cfg(feature = "linux")]
+fn notify_systemd_ready(path: &std::ffi::OsStr) -> Result<()> {
+    use std::os::{
+        linux::net::SocketAddrExt,
+        unix::{ffi::OsStrExt, net::SocketAddr, net::UnixDatagram},
+    };
+
+    let address = match path.as_bytes().strip_prefix(b"@") {
+        Some(name) => SocketAddr::from_abstract_name(name)?,
+        None => SocketAddr::from_pathname(path)?,
+    };
+    UnixDatagram::unbound()?.send_to_addr(b"READY=1", &address)?;
     Ok(())
 }
 
@@ -510,6 +559,37 @@ mod cli_tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[cfg(feature = "linux")]
+    #[test]
+    fn readiness_notification_supports_pathname_and_abstract_sockets() {
+        use std::{
+            ffi::OsStr,
+            os::{linux::net::SocketAddrExt, unix::net::SocketAddr, unix::net::UnixDatagram},
+            time::Duration,
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("notify.sock");
+        let name = format!("maestro-test-{}", uuid::Uuid::new_v4());
+        let abstract_path = format!("@{name}");
+        let receivers = [
+            (UnixDatagram::bind(&path).unwrap(), path.as_os_str()),
+            (
+                UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(name).unwrap()).unwrap(),
+                OsStr::new(&abstract_path),
+            ),
+        ];
+        for (socket, target) in receivers {
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            notify_systemd_ready(target).unwrap();
+            let mut payload = [0; 16];
+            let length = socket.recv(&mut payload).unwrap();
+            assert_eq!(&payload[..length], b"READY=1");
+        }
     }
 
     #[test]

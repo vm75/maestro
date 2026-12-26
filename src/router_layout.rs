@@ -19,7 +19,7 @@ const STATE_FILES: &[&str] = &[
     "certificates.json",
     "wol-machines.json",
     "adguard.json",
-    "ban-attack-state.json",
+    "net-warden-state.json",
 ];
 const HTTP_FILES: &[&str] = &[
     "http01-session.json",

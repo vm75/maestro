@@ -10,6 +10,7 @@
     initialEngine,
     initialBackend,
     initialInstanceType,
+    shareProtocols = [],
     initialContainer,
     initialRemoval = false,
     singleContainer = false,
@@ -25,6 +26,7 @@
     initialEngine?: 'podman' | 'docker'
     initialBackend?: 'quadlet' | 'compose' | 'libvirt' | 'incus'
     initialInstanceType?: '' | 'container'
+    shareProtocols?: string[]
     onClose: () => void
     onSaved: (job: string) => void
   } = $props()
@@ -45,7 +47,10 @@
 
   let service = $state<ServiceDefinition>(createInitialService())
   let storage = $state<StorageDefinition>({ path: '', kind: 'directory', external: false })
-  let share = $state<ShareDefinition>({ protocol: 'samba', storage: '', enabled: false, readOnly: true, browseable: true })
+  function createInitialShare(): ShareDefinition {
+    return { protocol: shareProtocols[0] ?? '', storage: '', enabled: false, readOnly: true, browseable: true }
+  }
+  let share = $state<ShareDefinition>(createInitialShare())
   let binding = $state<BindingDefinition>({ kind: 'network', name: '' })
   let privatePath = $state('')
   let clients = $state('')
@@ -195,10 +200,6 @@
   function addContainer() {
     if (!/^[a-z][a-z0-9_-]{0,62}$/.test(newContainer) || Object.prototype.hasOwnProperty.call(service.containers ?? {},newContainer)) { error = 'Choose a unique container ID.'; return }
     try { saveContainerInputs(); service.containers ??= {}; service.containers[newContainer] = { image: '', mounts: [] }; selectContainer(newContainer); newContainer = ''; error = '' } catch(e) { error = e instanceof Error ? e.message : 'Invalid container fields' }
-  }
-  function setKind(value: string) {
-    service = value === 'vm' ? { kind: 'vm', backend: 'libvirt', enabled: false, name: service.name, description: service.description, vm: { cpus: 2, memoryMiB: 2048, network: '', disks: [] } } : { kind: 'container', engine: 'podman', backend: 'quadlet', enabled: false, name: service.name, description: service.description, containers: { app: { image: '', mounts: [] } } }
-    selectContainer('app')
   }
   function payload() {
     if (kind === 'service') {
@@ -441,12 +442,10 @@
       <label>Resource ID <input required maxlength="63" bind:value={id} disabled={!!resourceID} /></label>
       {#if kind === 'service'}
         <label>Display name <input bind:value={service.name} maxlength="128" /></label><label>Description <textarea bind:value={service.description}></textarea></label>
-        <label>Application type <select aria-label="Application type" value={service.kind} disabled={!!resourceID || singleContainer} onchange={(e) => setKind(e.currentTarget.value)}><option value="container">Container application</option><option value="vm">Virtual machine / system container</option></select></label>
         <label><input type="checkbox" bind:checked={service.enabled} /> Start at boot (does not start now)</label>
         <label>Required application IDs <input bind:value={dependencyText} placeholder="database, cache" /></label>
         {#if service.kind === 'container'}
-          <label>Container engine <select aria-label="Container engine" bind:value={service.engine} disabled={!!resourceID} onchange={(e) => { service.backend = e.currentTarget.value === 'docker' ? 'compose' : 'quadlet' }}><option value="podman">Podman</option><option value="docker">Docker</option></select></label>
-          <label>Container backend <select aria-label="Container backend" bind:value={service.backend} disabled={!!resourceID || service.engine === 'docker'}><option value="quadlet" disabled={service.engine === 'docker'}>Quadlet (default for Podman)</option><option value="compose">Compose</option></select></label>
+          <p>{service.engine === 'docker' ? 'Docker' : 'Podman'} {service.backend === 'quadlet' ? 'Quadlet' : 'Compose'}</p>
           <fieldset><legend>{singleContainer ? 'Container' : 'Containers'}</legend>{#if singleContainer}<p>Creates one managed container through the existing Compose or Quadlet provider. No separate runtime or configuration is created.</p>{:else}<label>Selected container <select aria-label="Selected container" value={selectedContainer} onchange={(e) => switchContainer(e.currentTarget.value)}>{#each Object.keys(service.containers ?? {}) as name}<option value={name}>{name}</option>{/each}</select></label>
             <div class="actions"><label>New container ID <input bind:value={newContainer} /></label><button type="button" onclick={addContainer}>Add container</button><button type="button" disabled={Object.keys(service.containers ?? {}).length <= 1} onclick={() => { if (!service.containers) return; delete service.containers[selectedContainer]; selectContainer(Object.keys(service.containers)[0] ?? 'app') }}>Remove selected container</button></div>{/if}
             {#if container}
@@ -562,8 +561,8 @@
             {/if}
           </fieldset>
         {:else if service.vm}
-          <label>Guest backend <select aria-label="VM backend" bind:value={service.backend} disabled={!!resourceID} onchange={(e) => { if (e.currentTarget.value !== 'incus' && service.vm) delete service.vm.instanceType }}><option value="libvirt">KVM/libvirt</option><option value="incus">Incus</option></select></label>
-          {#if service.backend === 'incus'}<label>Incus instance type <select aria-label="Incus instance type" value={service.vm.instanceType ?? ''} disabled={!!resourceID} onchange={(e) => { if (service.vm) service.vm.instanceType = e.currentTarget.value === 'container' ? 'container' : '' }}><option value="">Virtual machine</option><option value="container">Unprivileged system container</option></select></label><p>{incusEditNotice}</p>{#if service.vm.instanceType === 'container'}
+          <p>{service.backend === 'incus' ? (service.vm.instanceType === 'container' ? 'Incus system container' : 'Incus VM') : 'KVM/Libvirt VM'}</p>
+          {#if service.backend === 'incus'}<p>{incusEditNotice}</p>{#if service.vm.instanceType === 'container'}
             <fieldset><legend>System-container environment and host directories</legend>
               <label>Non-secret environment (NAME=value per line)<textarea bind:value={guestEnvironment}></textarea></label>
               <p>Host directories use existing storage references or a new directory reference; nothing is created automatically.</p>
@@ -591,7 +590,13 @@
         {/if}
         <label>Expected filesystem source (optional) <input bind:value={storage.mount} placeholder="/dev/mapper/data" /></label><p>This adds a reference only. Missing data stays blocked; it is never replaced with an empty folder.</p>
       {:else if kind === 'share'}
-        <label>Share protocol <select aria-label="Share protocol" bind:value={share.protocol} disabled={!!resourceID}><option value="samba">Samba</option><option value="nfs">NFS</option></select></label>
+        {#if resourceID}
+          <p>{share.protocol === 'samba' ? 'Samba' : 'NFS'}</p>
+        {:else}
+          <label>Share protocol <select aria-label="Share protocol" bind:value={share.protocol} required>
+            {#each shareProtocols as protocol (protocol)}<option value={protocol}>{protocol === 'samba' ? 'Samba' : 'NFS'}</option>{/each}
+          </select></label>
+        {/if}
         {#if directoryStorageChoices.length > 0}
           <div class="storage-choice-toggle">
             <label class="toggle-option">

@@ -748,9 +748,14 @@ impl ComposeProvider {
             .map_err(|_| anyhow!("installed Compose provider rejected the generated definition"))?;
         Ok(())
     }
-    pub async fn check_prerequisites(&self) -> Result<()> {
+    pub(crate) async fn check_compose_installed(&self) -> Result<()> {
         self.engine_command(&["compose", "version"], None, 4, 64 * 1024, false)
             .await?;
+        Ok(())
+    }
+
+    pub async fn check_prerequisites(&self) -> Result<()> {
+        self.check_compose_installed().await?;
         if self.engine == "podman" {
             let info = self
                 .engine_command(

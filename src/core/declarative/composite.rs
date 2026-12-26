@@ -114,6 +114,12 @@ impl CompositeProvider {
             let private_base = authority.parent()?.to_path_buf();
             QuadletArtifacts::new(directory.clone(), config.paths.storage_dir.clone())
                 .and_then(|artifacts| artifacts.with_private_base(private_base))
+                .map(|artifacts| {
+                    artifacts.with_development_network_wait_disabled(
+                        std::env::var_os("MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT")
+                            .is_some_and(|value| value == "1"),
+                    )
+                })
                 .ok()
         });
         let quadlet = quadlet_artifacts.and_then(|artifacts| {

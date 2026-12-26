@@ -12,7 +12,7 @@ use std::{
 
 use ipnet::IpNet;
 
-use crate::ban_attack::{BackendError, FirewallConfig, IpSetConfig};
+use crate::net_warden::{BackendError, FirewallConfig, IpSetConfig};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BanTarget {
@@ -74,7 +74,7 @@ pub struct ReconcileReport {
 
 const INPUT_CHAIN: &str = "MAESTRO_INPUT";
 const FORWARD_CHAIN: &str = "MAESTRO_FORWARD";
-const RULE_COMMENT: &str = "maestro:ban-attack";
+const RULE_COMMENT: &str = "maestro:net-warden";
 const MAX_RESTORE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug)]

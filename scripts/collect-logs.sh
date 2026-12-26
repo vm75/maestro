@@ -242,13 +242,13 @@ else
 fi
 
 POLICY="${DATA_DIR}/firewall-policy.json"
-STATE="${DATA_DIR}/ban-attack-state.json"
+STATE="${DATA_DIR}/net-warden-state.json"
 
 if [ -r "$POLICY" ]; then
     cp "$POLICY" "$WORK/maestro/firewall-policy.json"
 fi
 if [ -r "$STATE" ]; then
-    cp "$STATE" "$WORK/maestro/ban-attack-state.json"
+    cp "$STATE" "$WORK/maestro/net-warden-state.json"
 fi
 
 if [ -x /opt/bin/maestro ] && have sha256sum; then
@@ -288,13 +288,13 @@ if have jq; then
         "$WORK/maestro/api-system-usage.json" \
         "$WORK/maestro/api-firewall.json" \
         "$WORK/maestro/firewall-policy.json" \
-        "$WORK/maestro/ban-attack-state.json"
+        "$WORK/maestro/net-warden-state.json"
     do
         [ -s "$f" ] || continue
         jq . "$f" >"${f}.pretty" 2>/dev/null || rm -f "${f}.pretty"
     done
 
-    if [ -s "$WORK/maestro/ban-attack-state.json" ]; then
+    if [ -s "$WORK/maestro/net-warden-state.json" ]; then
         jq '{
           schema_version,
           saved_at,
@@ -303,7 +303,7 @@ if have jq; then
           reputation_entries: (.reputation | length),
           subnet_offenders: (.subnet_offenders | length),
           rule_stats
-        }' "$WORK/maestro/ban-attack-state.json" \
+        }' "$WORK/maestro/net-warden-state.json" \
             >"$WORK/maestro/state-summary.json" 2>/dev/null || true
     fi
 fi
@@ -379,7 +379,7 @@ done
 
 if [ -n "$LOGREAD" ]; then
     "$LOGREAD" 2>/dev/null \
-        | grep -Ei 'maestro|ban-attack|MAESTRO_|ipset|iptables|ip6tables|nginx' \
+        | grep -Ei 'maestro|net-warden|MAESTRO_|ipset|iptables|ip6tables|nginx' \
         | tail -n 5000 >"$WORK/logs/router-syslog-security.tail" 2>/dev/null || true
 fi
 
@@ -444,7 +444,7 @@ Useful files
 maestro/api-firewall.json
   Live policy, bounded score snapshot, active bans, engine health, and tuning.
 
-maestro/ban-attack-state.json
+maestro/net-warden-state.json
   Persistent active bans, IP scores, subnet reputation/promotion history,
   and per-rule match/ban statistics.
 

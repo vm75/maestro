@@ -281,7 +281,7 @@ async fn bootstrap_installs_current_format_and_backs_up_existing_main_configurat
     assert!(main.contains("daemon on;"));
     assert!(!main.contains("{{"));
     assert!(!root.join("certs/default").exists());
-    let rejection = fs::read_to_string(root.join("ban-shield/default-drop.conf")).unwrap();
+    let rejection = fs::read_to_string(root.join("net-warden/default-drop.conf")).unwrap();
     assert!(rejection.contains("ssl_reject_handshake on;"));
     assert!(!rejection.contains("ssl_certificate"));
     assert!(root.join("mime.types").is_file());

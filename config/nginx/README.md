@@ -282,7 +282,7 @@ matching nginx inheritance in existing configurations.
 
 Define reusable policies in `<nginx.inputs_dir>/nginx.yaml`. All four fields are required;
 unknown fields are rejected. The reserved name `default` always means the
-original Ban Shield policy: `30r/s`, burst 60, immediate processing, 30 concurrent
+original Net-Warden policy: `30r/s`, burst 60, immediate processing, 30 concurrent
 requests, using the existing globally shared zones.
 
 ```yaml
@@ -395,19 +395,19 @@ and SPA fallbacks retain it. Trap and error logs stay enabled. Server-phase trap
 rejections can still appear in the normal log even for a quiet endpoint. Legacy
 raw custom configurations retain control of their own `access_log off` directives.
 
-The shared `ban-shield/access-logging.conf.jinja` owns both managed log destinations. The
-HTTP maps in `conf.d/00-access-log-map.conf` match the settings; Ban Shield
+The shared `net-warden/access-logging.conf.jinja` owns both managed log destinations. The
+HTTP maps in `conf.d/00-access-log-map.conf` match the settings; Net-Warden
 log-selection maps preserve trap records. The trap classifier combines security, allowlist and bot flags with the
 same separators used by its rules. `settings/security_trap_allow.conf` defaults to
 no exceptions; place any required, narrowly scoped host/path exceptions in its
 deployment override. Allowlisted paths still do not bypass scanner-agent rules.
 
-## Ban Shield integration
+## Net-Warden integration
 
-[ban-shield/README.md](ban-shield/README.md) describes the intentionally retained
-nginx integration for Maestro Ban Config. Its log formats, classifiers, gates,
-rate-limit zones and unknown-host server live together under `ban-shield/`.
-`conf.d/00-ban-shield.conf` loads the HTTP declarations once; generated servers
+[net-warden/README.md](net-warden/README.md) describes the intentionally retained
+nginx integration for Maestro Net-Warden. Its log formats, classifiers, gates,
+rate-limit zones and unknown-host server live together under `net-warden/`.
+`conf.d/00-net-warden.conf` loads the HTTP declarations once; generated servers
 include its server guard. General HTTP performance settings stay in
 `conf.d/01-global.conf.jinja`. Custom server configurations use the current runtime paths directly; no legacy
 include aliases are shipped.
@@ -440,8 +440,8 @@ Render `nginx.conf.jinja`, `resolver.conf.jinja`, and `conf.d/*.conf.jinja` befo
 installation. Render the `ssl`, `acme-challenge` and `restrict` runtime snippet
 templates (each named `<name>.conf.jinja`) and copy `security-headers.conf`. Other
 source snippets are expanded by Jinja and must not be installed as runtime files.
-Also render `ban-shield/*.conf.jinja` to their corresponding `.conf` files.
-Copy the static Ban Shield module files and its two `conf.d` entry includes.
+Also render `net-warden/*.conf.jinja` to their corresponding `.conf` files.
+Copy the static Net-Warden module files and its two `conf.d` entry includes.
 Strip only the final `.jinja` from each output filename. Copy referenced static `.conf` files unchanged. Jinja includes/imports reference
 source filenames; nginx includes reference rendered `.conf` filenames.
 

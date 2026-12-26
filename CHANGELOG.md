@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.14.2
 
+- Publish a static x86-64 Linux release with personal and system installation modes. Daily updates and `maestro upgrade` preserve the installed mode and update the system helper alongside Maestro.
+- Add a Linux Dependencies page for optional software and server setup, with workload creation options based on detected providers.
+- Reorganize the Linux and router Nginx editors around sites, policies, settings, and logs, and support Restricted Sessions on prefix locations.
 - Separate router configuration from durable operational state, consolidate firewall policy, migrate YAML-era HTTP-01 recovery records, and stop storing derived Nginx lists in the router input directory.
 
 ## 0.14.1

@@ -14,6 +14,7 @@
     services: 'M4 4h16v16H4z M8 8l3 4-3 4 M14 16h3',
     terminal: 'M3 4h18v16H3z M6 8l4 4-4 4 M13 16h5',
     shares: 'M3 6h7l2 2h9v12H3z M8 13h8 M12 10v6',
+    dependencies: 'M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10 M8 5l8 4',
     updates: 'M20 7v5h-5 M4 17v-5h5 M5.5 7A7 7 0 0 1 19 9 M5 15a7 7 0 0 0 13.5 2',
     agent: 'M8 7V5a4 4 0 0 1 8 0v2 M5 7h14v14H5z M9 12h.01 M15 12h.01 M9 17h6',
     menu: 'M4 6h16 M4 12h16 M4 18h16',

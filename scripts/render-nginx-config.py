@@ -37,7 +37,7 @@ for path in args.bundle.rglob('*'):
     relative = path.relative_to(args.bundle)
     if not path.is_file() or relative.parts[0] in ('nginx.deploy', 'tests', 'examples', 'templates'):
         continue
-    runtime = relative.parts[0] in ('conf.d', 'ban-shield', 'settings') or str(relative) in (
+    runtime = relative.parts[0] in ('conf.d', 'net-warden', 'settings') or str(relative) in (
         'nginx.conf.jinja', 'resolver.conf.jinja', 'mime.types', 'dhparams.pem',
         'snippets/ssl.conf.jinja', 'snippets/acme-challenge.conf.jinja',
         'snippets/restrict.conf.jinja', 'snippets/security-headers.conf')

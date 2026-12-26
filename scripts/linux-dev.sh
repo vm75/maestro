@@ -8,13 +8,13 @@ tools_dir="$repo_root/.dev-tools"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 install_system_dependencies() {
-    local ID='' ID_LIKE=''
+    local ID='' ID_LIKE='' optional
     # /etc/os-release is owned by the distribution, not project configuration.
     source "${1:-/etc/os-release}"
-    local packages=(ca-certificates curl nginx openssl)
+    local packages=(ca-certificates curl nginx openssl podman fuse-overlayfs)
     case " $ID $ID_LIKE " in
         *' arch '*)
-            packages+=(base-devel pkgconf iproute2 iputils xz)
+            packages+=(base-devel pkgconf iproute2 iputils xz passt netavark aardvark-dns)
             if ! command -v uv >/dev/null; then
                 packages+=(python python-jinja python-yaml)
             fi
@@ -23,16 +23,63 @@ install_system_dependencies() {
             sudo pacman -S --needed "${packages[@]}"
             ;;
         *' debian '*|*' ubuntu '*)
-            packages+=(build-essential pkg-config libssl-dev iproute2 iputils-ping xz-utils)
+            packages+=(build-essential pkg-config libssl-dev iproute2 iputils-ping xz-utils
+                dbus-user-session uidmap slirp4netns)
             if ! command -v uv >/dev/null; then
                 packages+=(python3 python3-jinja2 python3-yaml)
             fi
             if ! command -v mise >/dev/null; then packages+=(nodejs npm); fi
             sudo apt-get update
+            for optional in passt netavark aardvark-dns; do
+                if apt-cache show "$optional" 2>/dev/null | grep '^Package:' >/dev/null; then
+                    packages+=("$optional")
+                fi
+            done
             sudo apt-get install --no-install-recommends "${packages[@]}"
             ;;
         *) fail "Automatic dependencies support Arch and Debian families; found $ID." ;;
     esac
+}
+
+prepare_linux_quadlet() {
+    local config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+    local units="$config_home/containers/systemd/maestro"
+    local release generator file mode
+    unset MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT
+    [[ "$config_home" == /* ]] || fail 'XDG_CONFIG_HOME must be absolute for rootless Quadlet.'
+    (umask 077; mkdir -p -- "$units")
+    mode=$(stat -c %a -- "$units")
+    if [[ ! -d "$units" || -L "$units" || ! -O "$units" ]] || (( (8#$mode & 077) != 0 )); then
+        printf 'Use an owner-only directory for Quadlet: %s\n' "$units" >&2
+        return
+    fi
+
+    for generator in /run/systemd/user-generators/podman-user-generator \
+        /etc/systemd/user-generators/podman-user-generator \
+        /usr/local/lib/systemd/user-generators/podman-user-generator \
+        /usr/lib/systemd/user-generators/podman-user-generator \
+        /lib/systemd/user-generators/podman-user-generator; do
+        [[ -x "$generator" ]] && break
+    done
+    if ! command -v podman >/dev/null || [[ ! -x "$generator" ]]; then
+        printf 'Podman Quadlet development requires Podman and its systemd user generator. Run make init-linux or install a distro-supported Podman version with Quadlet.\n' >&2
+    elif ! systemctl --user show -p Version >/dev/null 2>&1; then
+        printf 'The systemd user manager is unavailable. Start a systemd user session before testing Podman Quadlet.\n' >&2
+    elif [[ $(timeout 20s podman --remote=false info --format '{{.Host.Security.Rootless}}') != true ]]; then
+        printf 'Rootless Podman is unavailable. Check the podman info error and the account’s subordinate UID/GID mappings.\n' >&2
+    fi
+
+    release=$(uname -r)
+    if [[ ${release,,} == *microsoft* ]]; then
+        for file in "$units"/maestro-*.container; do
+            [[ -e "$file" || -L "$file" ]] || continue
+            if [[ ! -f "$file" || -L "$file" ]] || ! grep -Fxq 'DefaultDependencies=false' "$file"; then
+                printf 'Existing Maestro Quadlet definitions retain their network-online dependency.\n' >&2
+                return
+            fi
+        done
+        export MAESTRO_DEV_QUADLET_SKIP_NETWORK_WAIT=1
+    fi
 }
 
 rust_command() {
@@ -161,6 +208,7 @@ main() {
         init)
             install_system_dependencies
             install_toolchains
+            prepare_linux_quadlet
             rust_command cargo --version
             # setup-linux.sh only needs Cargo on PATH for its prerequisite check.
             if command -v mise >/dev/null; then
@@ -177,6 +225,7 @@ main() {
                 export RUSTUP_TOOLCHAIN=stable
             fi
             check_rust || fail 'Run make init-linux to install Rust 1.85+.'
+            prepare_linux_quadlet
             build_linux_ui
             rust_command cargo run --bin maestro --no-default-features --features linux-ui -- --config "$repo_root/data/linux/maestro.yaml" --linux-mode serve
             ;;

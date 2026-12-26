@@ -65,4 +65,4 @@ limit_conn rh_conn_{{ policy.limit_policy }} {{ budget.connections }};
 limit_req zone={{ policy.rate_limit.zone }}{% if policy.rate_limit.burst | default(0) %} burst={{ policy.rate_limit.burst }}{% endif %} nodelay;
 {% endif %}
 {% set log_enabled = policy.access_log %}
-{% include 'ban-shield/access-logging.conf.jinja' %}
+{% include 'net-warden/access-logging.conf.jinja' %}

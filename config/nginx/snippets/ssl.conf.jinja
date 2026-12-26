@@ -2,7 +2,7 @@ listen {{ router_ip | default('127.0.0.1') }}:{{ https_port | default(443) }} ss
 http2 on;
 
 # secure ssl
-include ban-shield/server-guard.conf;
+include net-warden/server-guard.conf;
 
 ssl_session_timeout 1d;
 # Dynamic certificate paths and rejecting defaults must not share resumed sessions.

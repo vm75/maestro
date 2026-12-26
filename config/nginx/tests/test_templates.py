@@ -62,7 +62,7 @@ class Templates(unittest.TestCase):
         )
 
     def test_source_extensions_and_includes(self):
-        source_dirs = [ROOT / name for name in ('conf.d', 'settings', 'snippets', 'templates', 'ban-shield', 'tests/fixtures')]
+        source_dirs = [ROOT / name for name in ('conf.d', 'settings', 'snippets', 'templates', 'net-warden', 'tests/fixtures')]
         for source in itertools.chain(ROOT.glob('*.conf'), *(d.rglob('*.conf') for d in source_dirs)):
             with self.subTest(source=source.relative_to(ROOT)):
                 text = source.read_text()
@@ -78,14 +78,14 @@ class Templates(unittest.TestCase):
             self.assertTrue((ROOT / f'settings/{name}.txt').is_file())
             self.assertFalse((ROOT / f'settings/{name}.conf').exists())
 
-    def test_ban_shield_include_boundaries(self):
+    def test_net_warden_include_boundaries(self):
         general = (ROOT / 'conf.d/01-global.conf.jinja').read_text()
         for declaration in ('log_format ', 'limit_req_zone ', 'limit_conn_zone ', 'map $'):
             self.assertNotIn(declaration, general)
-        self.assertIn('include ban-shield/http.conf;', (ROOT / 'conf.d/00-ban-shield.conf').read_text())
-        self.assertIn('include ban-shield/server-guard.conf;', (ROOT / 'snippets/ssl.conf.jinja').read_text())
+        self.assertIn('include net-warden/http.conf;', (ROOT / 'conf.d/00-net-warden.conf').read_text())
+        self.assertIn('include net-warden/server-guard.conf;', (ROOT / 'snippets/ssl.conf.jinja').read_text())
         for name in ('zones', 'maps', 'log-formats', 'log-conditions', 'access-logging'):
-            self.assertIn(f'include ban-shield/{name}.conf;', (ROOT / 'ban-shield/http.conf').read_text())
+            self.assertIn(f'include net-warden/{name}.conf;', (ROOT / 'net-warden/http.conf').read_text())
 
     def test_settings_contain_no_deployment_data(self):
         import yaml
@@ -274,7 +274,7 @@ class Templates(unittest.TestCase):
                 f'    {module}_temp_path {dest}/{module}-temp;'
                 for module in ('client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi')
             )))
-            for directory in ('conf.d', 'settings', 'snippets', 'ban-shield'):
+            for directory in ('conf.d', 'settings', 'snippets', 'net-warden'):
                 (dest / directory).mkdir()
                 for source in (ROOT / directory).iterdir():
                     if not source.name.endswith(('.conf', '.conf.jinja')):

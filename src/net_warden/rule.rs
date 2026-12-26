@@ -6,7 +6,7 @@ use regex_automata::{
     hybrid::dfa::{Cache as HybridCache, Config as HybridConfig, DFA as HybridDfa},
 };
 
-use crate::ban_attack::{Error, RuleConfig};
+use crate::net_warden::{Error, RuleConfig};
 
 pub(crate) struct CompiledRule {
     pub name: String,

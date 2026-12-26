@@ -27,7 +27,7 @@ const MAX_CAPTURE: usize = 1 << 20;
 const MAX_TAIL: usize = 128 << 10;
 
 const OPERATIONS: &[&str] = &[
-    "ban_shield_apply",
+    "net_warden_apply",
     "wireguard_peers_read",
     "wireguard_peers_write",
     "shares_definitions_validate",
@@ -1097,7 +1097,7 @@ pub(super) async fn execute(
 ) -> Response {
     if matches!(
         request.operation.as_str(),
-        "ban_shield_apply" | "wireguard_peers_read" | "wireguard_peers_write"
+        "net_warden_apply" | "wireguard_peers_read" | "wireguard_peers_write"
     ) {
         return super::network::execute(request, policy).await;
     }

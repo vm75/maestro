@@ -144,7 +144,7 @@ discovery=$(get /api/tools) || {
     echo "Linux tool discovery failed. Use a binary built with the linux feature." >&2
     exit 1
 }
-python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["tools"] and x["modules"], x' <<< "$discovery"
+python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["tools"] and x["modules"] and x["dependencies"]["nginx"] is True, x' <<< "$discovery"
 get /api/system/usage | python3 -c 'import json,sys; x=json.load(sys.stdin); assert "cpu" in x and "memory" in x, x'
 get /api/firewall | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["policy"]["enabled"] is False, x'
 
@@ -163,7 +163,7 @@ shared_write() {
     curl --silent --show-error --fail-with-body -b "$lab/cookies" \
         -H "Origin: $api" -H 'Content-Type: application/json' "$@"
 }
-shared_get modules | python3 -c 'import json,sys; x=json.load(sys.stdin); assert {m["id"] for m in x["modules"]} >= {"nginx","certificates","ban_shield","wol","adguard","wireguard"}, x'
+shared_get modules | python3 -c 'import json,sys; x=json.load(sys.stdin); assert {m["id"] for m in x["modules"]} >= {"nginx","certificates","net_warden","wol","adguard","wireguard"}, x'
 machine='{"name":"Test machine","mac":"02:00:00:00:00:01","broadcast":"192.0.2.255","port":9}'
 [[ $(shared_code -b "$lab/cookies" -H 'Content-Type: application/json' -d "$machine" "$api/api/shared/wol") == 403 ]]
 [[ $(shared_code -b "$lab/cookies" -H 'Origin: https://invalid.example' -H 'Content-Type: application/json' -d "$machine" "$api/api/shared/wol") == 403 ]]

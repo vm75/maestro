@@ -19,7 +19,7 @@ export type EffectiveAccess = {
 export type Usage = Record<string, string[]>
 export type Field = {key: string; label: string; type: 'text' | 'bool' | 'number' | 'worker' | 'select'; fallback?: string | number | boolean; options?: string[]; help?: string; domainOnly?: boolean}
 const settingHelp: Record<string,string> = {
-      limit_policy: 'Named request and concurrent-request budget from Global settings. Blank inherits; default restores Ban Shield 30r/s, burst 60, immediate, 30 concurrent. Different names have independent per-IP budgets; reusing a name shares its budget.',
+      limit_policy: 'Named request and concurrent-request budget from Global settings. Blank inherits; default restores Net-Warden 30r/s, burst 60, immediate, 30 concurrent. Different names have independent per-IP budgets; reusing a name shares its budget.',
       enable_lanonly: 'Allow only clients listed in Global settings → Allowed client IPs / CIDRs. A parent domain’s LAN restriction also applies to its subfolders.',
       enable_subfolders: 'Domain only: load enabled child apps at paths such as /music/. Subdomains are configured separately.',
       disable_root: 'Domain only: return 404 for requests outside enabled subfolders and ACME routes. Set No to expose the root app’s upstream and proxy settings.',
@@ -154,8 +154,26 @@ export function setAccess(settings: Settings, value: string): Settings {
   const next = setField(settings,'enable_lanonly',undefined)
   return setField(next,'access_policy',value || undefined)
 }
+// Match settings/location.jinja: rewrite is local and SSE defaults to 300s.
+export function mergePolicy(parent: Settings, overrides: Settings): Settings {
+  const next={...parent,...overrides}
+  if('access_policy' in overrides)delete next.enable_lanonly
+  if('enable_lanonly' in overrides)delete next.access_policy
+  return next
+}
+export function locationInheritance(parent: Settings, route: Settings): Settings {
+  return {...parent,rewrite_to:'',...((route.proxy_transport??parent.proxy_transport)==='sse'?{proxy_connect_timeout:'300s',proxy_session_timeout:'300s'}:{})}
+}
+export function effectiveAccessLabel(sources: string[] | null): string {
+  return sources===null?'Public':sources.length?'Restricted':'Blocked'
+}
 export function settingValue(field: Field, raw: string): unknown {
   if (field.type === 'bool') return raw === 'true'
   if (field.type === 'number' || (field.type === 'worker' && raw !== 'auto')) return raw.trim() ? Number(raw) : undefined
   return raw
 }
+
+// Presentation groups only: settings remain the same API keys.
+export const commonPolicyKeys = ["enable_longlived","enable_large_upload"]
+export const policyGroups: [string,string[]][] = [["Connections & transport",["proxy_transport","proxy_connect_timeout","proxy_session_timeout"]],["Uploads & streaming",["enable_streaming","client_max_body_size","large_upload_max_body_size","client_upload_timeout","enable_byte_ranges"]],["Caching",["cache_policy","hide_etag"]],["Authentication & security",["limit_policy","backend_auth","x_frame_options","enable_restricted_sessions"]],["Headers & routing",["forwarded_for","clear_origin","disable_proxy_redirect","spa_fallback","rewrite_to","cors_origin"]],["Logging",["access_log"]],["Domain applications",["enable_subfolders","disable_root"]]]
+export const sharedGroups: [string,string[]][] = [["DNS resolution",["resolver_addr","resolver_validity"]],["Workers & resources",["worker_processes","worker_connections","nginx_daemon","nginx_user"]],["Directories & runtime",["var_dir","acme_challenge_dir","temp_dir"]],["Global caching defaults",["pwa_shell_cache_control","pwa_asset_cache_control"]]]
